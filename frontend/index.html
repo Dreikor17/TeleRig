@@ -307,6 +307,12 @@
         <button class="key" data-act="vfo" data-code="160">A=B</button>
         <button class="key" data-act="vfo" data-code="176">SWAP</button>
       </div>
+      <!-- split, with the VFOs it works between (it was in the TX tab: the operator looked for it here, 2026-11-30) -->
+      <div class="row" id="splitRow">
+        <button class="key tog" data-act="splittog" id="splitBtn" title="Split: receive on VFO-A, transmit on VFO-B">SPLIT</button>
+        <button class="key" data-act="quick_split" id="qsplitBtn" title="One-touch split (VFO-B = VFO-A + offset)">QUICK SPL</button>
+        <button class="key tog" data-act="toggle" data-fn="txw" id="txwBtn" title="Listen on the TX frequency while split (hold)">TXW</button>
+      </div>
       <!-- a Yaesu's operating keys (ext_ops): scan and the fast dial step -->
       <div class="row step-row" id="opsRow">
         <span class="step-label">SCAN</span>
@@ -390,14 +396,10 @@
       <label class="sl"><span>MON</span><input type="range" min="0" max="255" id="mon_level" data-target="mon_level"><b class="sl-val" id="mon_levelVal">128</b></label>
     </div>
 
-    <div class="grp" id="splitGrp">
-      <div class="grp-title">SPLIT · RIT</div>
-      <div class="row">
-        <button class="key tog" data-act="splittog" id="splitBtn">SPLIT</button>
-        <button class="key" data-act="quick_split" id="qsplitBtn" title="One-touch split (VFO-B = VFO-A + offset)">QUICK SPL</button>
-        <button class="key tog" data-act="toggle" data-fn="txw" id="txwBtn" title="Listen on the TX frequency while split (hold)">TXW</button>
-      </div>
-      <div class="row step-row">
+    <div class="grp" id="splitGrp"><!-- (its id kept: the page's ids stay, tests/check_ids.py) -->
+      <div class="grp-title" id="ritGrpTitle">RIT · DUP</div>
+      <!-- (SPLIT is in the Radio tab, beside the VFOs) -->
+      <div class="row step-row" id="dupRow">
         <span class="step-label">DUP</span>
         <button class="key dup" data-act="duplex" data-mode="0">SIMP</button>
         <button class="key dup" data-act="duplex" data-mode="1">DUP&minus;</button>

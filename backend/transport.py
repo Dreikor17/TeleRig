@@ -599,6 +599,8 @@ class YaesuSimTransport(Transport):
         self._buf = ""
         self._t0 = time.time()
         self.freq = profile.default_freq if profile is not None else 14_074_000
+        self.freq_b = self.freq    # VFO-B (FB; A=B, SWAP)
+        self.split = "0"           # FT answer: 0 TX on VFO-A, 1 TX on VFO-B (set FT2; / FT3;)
         self.mode = "2"            # USB
         self._menu_index = {it.num: it for it in (getattr(profile, "menu", None) or [])}
         self._menu_vals = {}       # num -> wire value field (as written), for EX read-back
@@ -653,7 +655,22 @@ class YaesuSimTransport(Transport):
             except ValueError:
                 pass
         elif cmd == "FB":
-            out = f"FB{self.freq:09d};"
+            out = f"FB{self.freq_b:09d};"
+        elif cmd.startswith("FB") and len(cmd) >= 11:
+            try:
+                self.freq_b = int(cmd[2:11])
+            except ValueError:
+                pass
+        elif cmd == "AB":                          # VFO-A to VFO-B
+            self.freq_b = self.freq
+        elif cmd == "BA":                          # VFO-B to VFO-A
+            self.freq = self.freq_b
+        elif cmd == "SV":                          # swap the VFOs
+            self.freq, self.freq_b = self.freq_b, self.freq
+        elif cmd == "FT":
+            out = f"FT{self.split};"
+        elif cmd in ("FT2", "FT3"):                # FT2 TX on VFO-A, FT3 TX on VFO-B (split)
+            self.split = "1" if cmd == "FT3" else "0"
         elif cmd == "MD0":
             out = f"MD0{self.mode};"
         elif cmd.startswith("MD0") and len(cmd) >= 4:

@@ -87,8 +87,8 @@ C("each radio: (fm_tone, fm_dcs, duplex, duplex_offset)",
   {pid: (p.capabilities.fm_tone, p.capabilities.fm_dcs, p.capabilities.duplex, p.capabilities.duplex_offset) for pid, p in P.items()},
   {"ic9700": (True, False, True, True),           # TONE / TSQL (16 42 / 16 43, 1B 00 / 01), no DTCS; 0D offset
    "ic7300mk2": (True, False, True, False),
-   "ft991a": (True, True, True, False),           # the FM panel: CT / CN / OS; the offset is a menu item
-   "ft891": (True, True, True, False),
+   "ft991a": (True, True, False, False),          # the FM panel: CT / CN / OS (no DUP keys); the offset is a menu item
+   "ft891": (True, True, False, False),
    "ic728": (False, False, False, False)})
 C("/api/radios carries duplex_offset for the page",
   {pid: p.to_json()["capabilities"]["duplex_offset"] for pid, p in P.items()},

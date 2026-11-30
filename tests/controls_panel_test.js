@@ -14,6 +14,10 @@
  *  C3. the scan / FAST row (a Yaesu's ext_ops) and the antenna tuner row (has_tuner), per radio
  *  C4. VOX: its key and its level slider go together; a radio without VOX in its TX functions (a Yaesu:
  *      TeleRig never arms VOX there) shows neither
+ *  C5. SPLIT is in the Radio tab's VFO group, under A=B and SWAP (the operator looked for it there, 2026-11-30),
+ *      on every radio with split (QUICK SPL and TXW with it on a Yaesu), none without; a click sends split
+ *      on, and off again once the radio says it is on; the TX tab's DUP keys only where the radio has them
+ *      over CAT (an Icom: its group "RIT · DUP"; a Yaesu, whose shift is the FM panel's SHIFT: "RIT")
  */
 "use strict";
 const { makeEnv } = require("./fakedom");
@@ -31,10 +35,10 @@ const PROFILES = [
     capabilities: caps({ tuner: true }) },
   { id: "yaesu", make: "Yaesu", name: "Yaesu", protocol: "yaesu", has_scope: false, has_tuner: true, default_step: 10,
     bands: [{ name: "20", lo: 14000000, hi: 14350000 }], modes: ["USB", "AM", "CW-USB", "FM"], steps: [{ v: 10, label: "10 Hz" }],
-    capabilities: caps({ mnotch_widths: [0, 2], ext_ops: true, tuner: true, tx_funcs: ["comp", "mon"] }) },
+    capabilities: caps({ mnotch_widths: [0, 2], ext_ops: true, tuner: true, tx_funcs: ["comp", "mon"], duplex: false }) },
   { id: "old", make: "Icom", name: "Old", protocol: "civ", has_scope: false, has_tuner: false, default_step: 10,
     bands: [{ name: "20", lo: 14000000, hi: 14350000 }], modes: ["USB"], steps: [{ v: 10, label: "10 Hz" }],
-    capabilities: caps({ rx_dsp: [], tx_funcs: [], meters: [], tuner: false }) },
+    capabilities: caps({ rx_dsp: [], tx_funcs: [], meters: [], tuner: false, split: false, duplex: false }) },
 ];
 const jsonResponse = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
@@ -57,6 +61,15 @@ async function page() {
   e.el("div", { class: "grp", id: "cwGrp" });
   e.el("div", { class: "row", id: "opsRow" });
   e.el("div", { class: "row", id: "tunerRow" });
+  // the VFO group's split row (SPLIT, QUICK SPL, TXW) and the TX tab's RIT group with its DUP row (index.html)
+  const vfo = e.el("div", { class: "grp" });
+  e.splitRow = e.el("div", { class: "row", id: "splitRow" }, vfo);
+  e.splitBtn = e.el("button", { class: "key tog", "data-act": "splittog", id: "splitBtn" }, e.splitRow);
+  e.qsplitBtn = e.el("button", { class: "key", "data-act": "quick_split", id: "qsplitBtn" }, e.splitRow);
+  e.txwBtn = e.el("button", { class: "key tog", "data-act": "toggle", "data-fn": "txw", id: "txwBtn" }, e.splitRow);
+  const rit = e.el("div", { class: "grp", id: "splitGrp" });
+  e.el("div", { class: "grp-title", id: "ritGrpTitle" }, rit);
+  e.el("div", { class: "row step-row", id: "dupRow" }, rit);
   // the TX group's VOX key and VOX level slider (index.html)
   e.el("button", { class: "key tog", "data-act": "rxfunc", "data-fn": "vox", id: "voxBtn", "data-tx": "" });
   const vox = e.el("label", { class: "sl", "data-tx": "" });
@@ -80,7 +93,7 @@ async function page() {
       main: { freq: 14074000 }, sub: { freq: 0 }, active_band: "main", mnotch_w: 0 }, o));
     for (let i = 0; i < 4; i++) await e.flush();
   };
-  e.sent = () => ws.sent.filter((m) => m.action === "mnotch_w");
+  e.sent = (action) => ws.sent.filter((m) => m.action === (action || "mnotch_w"));
   e.click = (el) => el.dispatchEvent(new e.Event("click", { bubbles: true }));
   return e;
 }
@@ -141,6 +154,24 @@ async function page() {
     eq(both(), [false, false], "C4 a Yaesu (no VOX in its TX functions): neither");
     await e.state({ radio: "icom" });
     eq(both(), [true, true], "C4 ... back on the Icom: both again");
+  }
+  // C5: SPLIT beside the VFOs; the DUP keys where the radio has them
+  {
+    const e = await page();
+    const look = () => [e.shown(e.splitRow), e.shown(e.splitBtn), e.shown(e.qsplitBtn), e.shown(e.txwBtn),
+                        e.shown(e.$("dupRow")), e.$("ritGrpTitle").textContent];
+    await e.state({ radio: "yaesu", split: 0 });
+    eq(look(), [true, true, true, true, false, "RIT"], "C5 a Yaesu: SPLIT, QUICK SPL and TXW beside the VFOs; no DUP keys (its shift is the FM panel's): \"RIT\"");
+    e.click(e.splitBtn);
+    eq(e.sent("split"), [{ action: "split", on: true }], "C5 ... a click on SPLIT sends split on");
+    await e.state({ radio: "yaesu", split: 1 });
+    check(e.splitBtn.classList.contains("on"), "C5 ... lit once the radio says split");
+    e.click(e.splitBtn);
+    eq(e.sent("split").slice(1), [{ action: "split", on: false }], "C5 ... and a click then sends it off");
+    await e.state({ radio: "icom", split: 0 });
+    eq(look(), [true, true, false, false, true, "RIT · DUP"], "C5 an Icom: SPLIT (no QUICK SPL / TXW); its DUP keys: \"RIT · DUP\"");
+    await e.state({ radio: "old" });
+    eq([e.shown(e.splitRow), e.shown(e.$("dupRow"))], [false, false], "C5 a radio without split or duplex: neither");
   }
   console.log(failures ? `${failures} of ${checks} checks FAILED` : `ALL PASS (${checks} checks)`);
   process.exit(failures ? 1 : 0);

@@ -32,16 +32,22 @@
  *      the page starts on another profile.
  *  T8. the line under the operating band's digits: a calling frequency (SpotsPanel.here, its note as the
  *      title), else the band plan's segment (bandplan.js, its description as the title), else nothing (no
- *      memory names); on the right the frequency a repeater shift transmits on (an Icom's DUP -/+, a Yaesu's
- *      shift in FM, with the offset the radio reports), none for split, an unknown offset or another mode;
- *      only the operating band's, nothing while disconnected; text stays text; the same line is not built
- *      again
+ *      memory names); on the right the frequency a transmission goes to: an Icom's DUP -/+ with the offset
+ *      the radio reports (none while it isn't known, none for an Icom's split: its other VFO isn't read), a
+ *      Yaesu's as the server works it out (tx_freq: its shift in FM, its VFO-B while split; 0 = none); only
+ *      the operating band's, nothing while disconnected; text stays text; the same line is not built again
  *  T9. the wheel over a digit steps it once a notch, whatever the wheel: a plain notch one step, a quick
  *      turn a step a notch; a high-resolution notch (many small events) one step, not one an event; a
  *      touchpad swipe a step at once, then one a notch's travel; Firefox's lines and pixels the same; a
  *      tiny slow notch still steps (a turn's first event); a turn back starts a new turn at once; a
  *      free-spinning wheel at most a step an event, its extra notches not carried; a sideways scroll is
  *      the page's; a viewer's wheel tunes nothing
+ *  T10. transmitting, the operating band's digits show where it transmits, as the radio's own display does
+ *      (the operator, 2026-11-30, on a repeater): a Yaesu's tx_freq (a + or - shift, a split's VFO-B), the
+ *      digits lit as TX and the line under them saying where it receives; back on receive, the dial again;
+ *      simplex (tx_freq 0, or the dial itself): the dial; an Icom (no tx_freq: its frequency read while it
+ *      transmits isn't known to be the dial's): its digits as reported, its DUP still on the line; the wheel
+ *      over the TX digits still steps the dial (the receive frequency) by the digit's place
  */
 "use strict";
 const { makeEnv } = require("./fakedom");
@@ -347,11 +353,18 @@ async function main() {
     await go(Object.assign({ duplex: 1, offset: 600000, smeter: 50 }, RPT));
     check(e.$("mainCtx").children[0] === kept, "T8 the same line is not built again");
     e.ctx.SpotsPanel = { here: () => null };
-    eq([await go({ radio: "ft991a", freq: 146940000, mode_name: "FM", rpt_shift: 1, offset: 600000 }),
-        await go({ radio: "ft991a", freq: 146940000, mode_name: "USB", rpt_shift: 1, offset: 600000 }),
-        await go({ radio: "ft991a", freq: 442100000, mode_name: "FM", rpt_shift: 2, offset: 5000000 })],
+    eq([await go({ radio: "ft991a", freq: 146940000, mode_name: "FM", rpt_shift: 1, offset: 600000, tx_freq: 147540000 }),
+        await go({ radio: "ft991a", freq: 146940000, mode_name: "USB", rpt_shift: 1, offset: 600000, tx_freq: 0 }),
+        await go({ radio: "ft991a", freq: 442100000, mode_name: "FM", rpt_shift: 2, offset: 5000000, tx_freq: 437100000 })],
        [[["ctx-name plan", "Rptr outputs"], ["ctx-tx", "TX 147.540.000"]], [["ctx-name plan", "Rptr outputs"]], [["ctx-name plan", "Repeaters"], ["ctx-tx", "TX 437.100.000"]]],
-       "T8 a Yaesu: its shift in FM (+600k, -5M), none in USB");
+       "T8 a Yaesu: where the server says it transmits (+600k, -5M), none when it says 0 (USB)");
+    eq([await go({ radio: "ft991a", freq: 146940000, mode_name: "FM", rpt_shift: 1, offset: 600000 }),
+        await go({ radio: "ft991a", freq: 146940000, mode_name: "FM", tx_freq: 146940000 })],
+       [[["ctx-name plan", "Rptr outputs"]], [["ctx-name plan", "Rptr outputs"]]],
+       "T8 ... nothing worked out here from its shift (the server's word only), nothing for tx_freq the dial itself");
+    const spl = await go({ radio: "ft991a", freq: 14200000, mode_name: "USB", split: 1, tx_freq: 14205000 });
+    eq([spl[spl.length - 1], e.$("mainCtx").querySelector(".ctx-tx").title], [["ctx-tx", "TX 14.205.000"], "Split transmits on VFO-B, 14.205.000 MHz"],
+       "T8 a Yaesu's split: its VFO-B");
     eq(await go({ radio: "ic7300mk2", freq: 10000000, mode_name: "AM" }), [], "T8 off the band plan (WWV): an empty line");
     eq([await go({ radio: "ic9700", freq: 432100000, dual_watch: true, subFreq: 432100000, active_band: "sub" }), ctx("subCtx")],
        [[], [["ctx-name plan", "SSB/CW call"]]], "T8 only the operating band's line (here SUB)");
@@ -418,6 +431,42 @@ async function main() {
     vd.dispatchEvent(new v.Event("wheel", { bubbles: true, cancelable: true, deltaY: 100, wheelDeltaY: -120, deltaMode: 0 }));
     v.clock.advance(400);
     eq(v.sent("set_freq"), [], "T9 a viewer's wheel tunes nothing");
+  }
+  // T10: transmitting, the digits show where it transmits
+  {
+    const e = await page();
+    e.ctx.SpotsPanel = { here: () => null };
+    const look = async (o) => {
+      e.state(o); for (let i = 0; i < 3; i++) await e.flush();
+      const f = e.$("mainFreq"), t = e.$("mainCtx").querySelector(".ctx-tx");
+      return [f.querySelectorAll(".fd").map((d) => d.textContent).join(""), f.classList.contains("tx-freq"), t ? t.textContent : null];
+    };
+    const RPT = { radio: "ft991a", freq: 146940000, mode_name: "FM", rpt_shift: 1, offset: 600000, tx_freq: 147540000 };
+    eq(await look(RPT), ["146940000", false, "TX 147.540.000"], "T10 receiving with a + shift: the dial, TX under it");
+    eq(await look(Object.assign({ ptt: true }, RPT)), ["147540000", true, "RX 146.940.000"],
+       "T10 transmitting: the digits where it transmits, lit as TX, and RX under them");
+    check(/^The repeater shift: transmitting on 147\.540\.000 MHz \(the digits\), receiving on 146\.940\.000 MHz$/.test(e.$("mainCtx").querySelector(".ctx-tx").title),
+          "T10 ... the line's title says both: " + e.$("mainCtx").querySelector(".ctx-tx").title);
+    eq(e.text("txTag"), "TX", "T10 ... the TX tag");
+    eq(await look(RPT), ["146940000", false, "TX 147.540.000"], "T10 back on receive: the dial again");
+    eq(await look(Object.assign({}, RPT, { ptt: true, rpt_shift: 2, tx_freq: 146340000 })), ["146340000", true, "RX 146.940.000"],
+       "T10 a - shift");
+    const SPL = { radio: "ft991a", freq: 14200000, mode_name: "USB", split: 1, tx_freq: 14205000, ptt: true };
+    eq(await look(SPL), ["14205000", true, "RX 14.200.000"], "T10 split: its VFO-B");
+    check(/^Split: transmitting on 14\.205\.000 MHz/.test(e.$("mainCtx").querySelector(".ctx-tx").title), "T10 ... the title says split");
+    eq([await look({ radio: "ft991a", freq: 146520000, mode_name: "FM", tx_freq: 0, ptt: true }),
+        await look({ radio: "ft991a", freq: 146520000, mode_name: "FM", tx_freq: 146520000, ptt: true })],
+       [["146520000", false, null], ["146520000", false, null]], "T10 simplex (tx_freq 0, or the dial itself): the dial");
+    eq(await look({ radio: "ic9700", freq: 146940000, mode_name: "FM", duplex: 1, offset: 600000, ptt: true }),
+       ["146940000", false, "TX 146.340.000"], "T10 an Icom transmitting: its digits as it reports them, its DUP on the line");
+    // the wheel over the TX digits steps the dial: the receive frequency, by the digit's place
+    await look(Object.assign({ ptt: true }, RPT));
+    const kHz = e.$("mainFreq").querySelectorAll(".fd").find((d) => d.dataset.place === "1000");
+    const n = e.sent("set_freq").length;
+    e.clock.advance(1000);                                   // a new turn
+    kHz.dispatchEvent(new e.Event("wheel", { bubbles: true, cancelable: true, wheelDeltaY: 120, deltaY: -100, deltaMode: 0 }));   // a notch away: up
+    e.clock.advance(400);
+    eq(e.sent("set_freq").slice(n).map((m) => m.hz).slice(-1), [146941000], "T10 the wheel over the TX digits: the dial (146.940) a kHz up");
   }
   console.log(failures ? `${failures} of ${checks} checks FAILED` : `ALL PASS (${checks} checks)`);
   process.exit(failures ? 1 : 0);

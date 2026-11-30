@@ -317,6 +317,7 @@ select:disabled,input:disabled{opacity:.6;cursor:not-allowed}
 .band-freq{font-family:var(--font-ui);font-weight:800;font-size:26px;line-height:1;color:var(--tft-digit-dim);
   letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bandrow.active .band-freq{color:var(--tft-digit);text-shadow:0 0 10px var(--tft-glow)}
+.bandrow.active .band-freq.tx-freq{color:var(--danger-hi);text-shadow:none}   /* transmitting: where it transmits (app.js fillBand) */
 .band-freq .fd-lo,.band-freq .fdsep.lo{font-size:.58em}       /* below the kHz: the digits you rarely read */
 .band-mode{background:var(--tft-pill-bg);color:var(--tft-pill-fg);font-weight:700;padding:2px 8px;border-radius:var(--r-sm);font-size:13px}
 .band-fil{color:var(--tft-digit-dim);font-size:11px;font-style:normal}

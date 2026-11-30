@@ -158,7 +158,8 @@ this list whenever a radio turns up something new.
 - **Controls built around one maker show on every radio.** The Controls panel grew around the
   Icoms, and on the Yaesus several of its controls were quietly `_noop`: the manual notch's WIDE / MID /
   NAR (fixed 2026‑11‑22: a Yaesu has two widths, in a menu item), PBT2 (a Yaesu has one IF SHIFT, which
-  PBT1 drives; still shown), and the VOX key and its level (hidden 2026‑11‑22, see VOX below). For a new
+  PBT1 drives; still shown), the VOX key and its level (hidden 2026‑11‑22, see VOX below), and the TX tab's
+  DUP keys (hidden 2026‑11‑30: a Yaesu's shift is the FM panel's SHIFT, `OS`; `capabilities.duplex`). For a new
   radio, go through every key, slider and menu in every tab and check that its handler does something on
   that radio; where it can't, the profile's `capabilities` must hide it.
 - **The same control can have fewer, or other, choices.** An Icom's manual notch has three widths (CI‑V
@@ -215,6 +216,15 @@ this list whenever a radio turns up something new.
   what SSTV, FT8 or RTTY needs, or the dial is off the carrier, with a key that mends it
   (`waterfall.js` `Passband.dataFix`). On a new radio, find where each data mode's filter sits in audio,
   and what each menu that moves it does to the dial.
+- **The frequency read is the dial, not always where the radio transmits.** With a repeater shift or split
+  the FT‑991A transmits away from its dial, and its own display shows the TX frequency while it
+  transmits; TeleRig's VFO kept showing the dial (2026‑11‑30), FA polled all the while. Over CAT the TX
+  frequency is worked out: the band's offset (RPT SHIFT) with the shift (`OS`, FM modes only), or VFO‑B
+  (`FB`) while split (`FT` is set with 2 / 3 but answers 0 / 1). `yaesu.py` `_tx_of` puts it in
+  `state["tx_freq"]`, and while the radio transmits a frequency answer that is that TX frequency is not
+  taken as the dial, so the shift is never added twice whichever way a radio answers
+  (`backend/tx_freq_test.py`). On a new radio, find out what its frequency read answers while it
+  transmits shifted or split; an Icom has `1C 03` to read the TX frequency (not used yet).
 - **Only a sideband mode's audio is a copy of the band.** The audio scope (radios with no scope over CAT)
   maps a tone to the dial plus or minus its pitch, and every mode it didn't know fell through to USB, so
   FM on 467.550 MHz was labelled 467.550.000 to 467.553.600 and a tap would have retuned by a tone's

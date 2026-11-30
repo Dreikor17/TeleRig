@@ -257,7 +257,9 @@ class RadioProfile:
                 dual_watch=self.dual_watch,
                 vfo_select=self.protocol != "yaesu",   # FT-991A has no CAT active-VFO selector
                 vfo_swap=True,
-                split=True, rit=True, duplex=True,
+                # duplex: the TX tab's DUP keys (Icom 0F). A Yaesu has none over CAT (set_duplex does nothing):
+                # its shift is the FM panel's SHIFT (OS), so no DUP keys there
+                split=True, rit=True, duplex=self.protocol != "yaesu",
                 rx_dsp=["nb", "nr", "anotch", "mnotch"],
                 mnotch_widths=[0, 1, 2] if self.protocol != "yaesu" else ([0, 2] if self.notch_width_menu else []),
                 # VOX keys the transmitter off the mic: an Icom's is a TX claim (the PTT rules), a Yaesu's is
@@ -578,7 +580,8 @@ FT891 = RadioProfile(
     capabilities=Capabilities(
         preamp=True, att=True, tuner=False, dual_watch=False,
         vfo_select=False,          # Yaesu CAT has no active-VFO (A/B) selector
-        vfo_swap=True, split=True, rit=True, duplex=True,
+        vfo_swap=True, split=True, rit=True,
+        duplex=False,              # no DUP over CAT: the shift is the FM panel's SHIFT (OS)
         rx_dsp=["nb", "nr", "anotch", "mnotch"],
         mnotch_widths=[0, 2],      # WIDE / NAR: its IF NOTCH WIDTH menu item (12-04)
         tx_funcs=["comp", "mon"], tbw=True,   # no VOX: TeleRig never arms it on a Yaesu (yaesu.py)

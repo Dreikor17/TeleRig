@@ -113,6 +113,8 @@ class YaesuRadio:
         self._sh_onoff = bool(getattr(self.profile, "sh_onoff", False))   # FT-891 WIDTH form (profiles.sh_onoff)
         self.state = fresh_state(self.profile)
         self.state["dual_watch"] = False
+        self.state["freq_b"] = 0      # VFO-B (FB): where a split transmits; 0 = not read yet
+        self.state["tx_freq"] = 0     # where a transmission goes when not on the dial (_tx_of); 0 = on it
 
     # -- lifecycle -----------------------------------------------------------
     def connect(self, transport, profile=None) -> None:
@@ -130,6 +132,8 @@ class YaesuRadio:
         self._menu_vals = {}
         self._rpt_offsets = {}    # RPT SHIFT menu number -> offset in Hz, as the radio answered
         self.state["offset"] = 0  # not known until the radio's menu answers
+        self.state["freq_b"] = 0  # VFO-B: not known until its FB answer
+        self.state["tx_freq"] = 0
         self.state["mnotch_w_ok"] = False   # the notch width keys wait for the radio's IF NOTCH WIDTH answer
         transport.start(self._on_bytes)
         self.state["connected"] = True
@@ -290,7 +294,9 @@ class YaesuRadio:
         changed = True
         meter_changed = False            # SM0 / RM ride the lightweight meter channel
         if m.startswith("FA") and len(m) >= 11 and m[2:11].isdigit():
-            self._set_freq_state(int(m[2:11]))
+            changed = self._note_dial(int(m[2:11]))
+        elif m.startswith("FB") and len(m) >= 11 and m[2:11].isdigit():
+            self.state["freq_b"] = int(m[2:11])                   # VFO-B: where a split transmits
         elif m.startswith("MD0") and len(m) >= 4:
             name = MD_DECODE.get(m[3].upper())
             if name:
@@ -391,7 +397,7 @@ class YaesuRadio:
         elif m.startswith("AC") and len(m) >= 5 and m[4] in ("0", "1", "2"):
             self.state["tuner"] = 1 if m[4] in ("1", "2") else 0  # AC00X: 0 off, 1 on, 2 tuning
         elif m.startswith("IF") and len(m) >= 14 and m[5:14].isdigit():
-            self._set_freq_state(int(m[5:14]))                    # freq only; mode via MD0;
+            changed = self._note_dial(int(m[5:14]))               # freq only; mode via MD0;
         elif m.startswith("TX") and len(m) >= 3:
             self.state["ptt"] = m[2] in ("1", "2")                # status only; never keyed here
         else:
@@ -405,6 +411,35 @@ class YaesuRadio:
         self.state["freq"] = hz
         self.state["main"]["freq"] = hz
         self._sync_offset()                          # another band: its own repeater offset
+
+    def _note_dial(self, hz: int) -> bool:
+        """The radio answered its dial frequency (FA, IF). While it transmits, an answer that is where the
+        transmission goes (_tx_of) is not taken as the dial: freq stays the receive frequency, so the VFO
+        never puts the shift on twice. (On the operator's FT-991A the VFO, FA polled all the while, stayed on
+        the receive frequency through a shifted transmission, 2026-11-30: its FA answers the dial. Its CAT
+        reference doesn't say, so a radio that answers with its TX frequency is covered too.) Any other
+        answer while transmitting is the dial turned. False = nothing changed."""
+        cur = int(self.state.get("freq") or 0)
+        if self.state.get("ptt") and hz != cur and hz == self._tx_of(cur):
+            return False
+        self._set_freq_state(hz)
+        return True
+
+    _FM_MODES = ("FM", "FM-N", "DATA-FM", "C4FM")    # the modes a repeater shift (OS) works in
+
+    def _tx_of(self, f: int) -> int:
+        """Where a transmission goes from the dial frequency f, when that isn't f itself: VFO-B while split
+        (FT1, once FB has answered), else f with the band's repeater offset added (OS + shift) or taken
+        off (- shift) in an FM mode, once the radio's RPT SHIFT menu item for the band has answered.
+        0 = it transmits on f (or where isn't known)."""
+        s = self.state
+        if (s.get("split") or 0) > 0:
+            b = int(s.get("freq_b") or 0)
+            return b if b > 0 and b != f else 0
+        off, sh = int(s.get("offset") or 0), s.get("rpt_shift") or 0
+        if f > 0 and off > 0 and sh in (1, 2) and s.get("mode_name") in self._FM_MODES:
+            return f + off if sh == 1 else f - off
+        return 0
 
     def _note_rpt_offset(self, num: int, val) -> bool:
         """An RPT SHIFT menu item answered (kHz): kept for its band. True when the offset of the
@@ -471,7 +506,7 @@ class YaesuRadio:
     # fast-changing freq/mode/smeter/tx out of here; those poll every cycle.
     _SETTINGS = ("PC;", "AG0;", "RG0;", "SQ0;", "MG;", "GT0;",
                  "NB0;", "NL0;", "NR0;", "RL0;", "BC0;", "BP00;", "BP01;",   # (BP01: the notch frequency)
-                 "PA0;", "RA0;", "LK;", "NA0;", "FT;", "RT;", "AC;",
+                 "PA0;", "RA0;", "LK;", "NA0;", "FT;", "FB;", "RT;", "AC;",   # (FB: VFO-B, a split's TX)
                  "CT0;", "CN00;", "CN01;", "OS0;",     # FM Tone/DCS mode + tone/DCS number + shift
                  "SH0;", "CO00;", "CO01;", "CO02;", "CO03;",   # width + contour/APF
                  "ML0;", "ML1;", "PR0;", "PR1;", "TS;",        # monitor + processor/param-EQ + TXW
@@ -507,7 +542,8 @@ class YaesuRadio:
                 self._send(f"RM{YAESU_METER[mkey]};")
                 time.sleep(self._CMD_DT)
             if cyc % 4 == 0 and not self._poll_stop.is_set():      # freq / mode / PTT ~3x/s
-                for cmd in ("FA;", "MD0;", "TX;"):
+                split = (self.state.get("split") or 0) > 0           # ...and VFO-B while split: it transmits there
+                for cmd in ("FA;", "MD0;", "TX;") + (("FB;",) if split else ()):
                     if self._poll_stop.is_set():
                         break
                     self._send(cmd)
@@ -586,8 +622,11 @@ class YaesuRadio:
         code = int(code)
         if code == 0xA0:                              # A=B (copy VFO-A -> VFO-B)
             self._send("AB;")
+            self._send("FB;")                         # VFO-B read back now, not with the round-robin
         elif code == 0xB0:                            # swap A/B
             self._send("SV;")
+            self._send("FA;")
+            self._send("FB;")
         # 0x00/0x01 (select A/B): the FT-991A has no active-VFO selector — no-op.
 
     # Memory recall is an IC-728 (legacy CI-V) feature; no-op on Yaesu so the shared dispatch is safe.
@@ -677,6 +716,8 @@ class YaesuRadio:
     def set_split(self, on: bool) -> None:
         self.state["split"] = 1 if on else 0
         self._send("FT3;" if on else "FT2;")         # FT3 = TX on VFO-B (split on)
+        if on:
+            self._send("FB;")                        # where it now transmits
         self._emit_state()
 
     def set_rit(self, on: bool) -> None:
@@ -722,7 +763,7 @@ class YaesuRadio:
     def set_rpt_shift(self, v: int) -> None:
         v = max(0, min(2, int(v)))                          # OS P2: 0 simplex/1 +shift/2 -shift (FM only)
         self.state["rpt_shift"] = v
-        if self.state.get("mode_name") in ("FM", "FM-N", "DATA-FM", "C4FM"):
+        if self.state.get("mode_name") in self._FM_MODES:
             self._send(f"OS0{v};")
         self._emit_state()
 
@@ -774,6 +815,8 @@ class YaesuRadio:
     def set_quick_split(self) -> None:
         if self.state.get("connected"):
             self._send("QS;")                               # one-touch split (VFO-B = VFO-A + offset)
+            self._send("FT;")                               # ...read back now: split, and where it transmits
+            self._send("FB;")
 
     # -- CW operating controls (CW modes) ------------------------------------
     def set_bkin(self, on: bool) -> None:
@@ -1045,6 +1088,8 @@ class YaesuRadio:
         return json.dumps(out, sort_keys=True, default=str)
 
     def _emit_state(self) -> None:
+        # where a transmission goes (the VFO shows it under the digits, and in them while transmitting)
+        self.state["tx_freq"] = self._tx_of(int(self.state.get("freq") or 0))
         if not self.on_state:
             return
         sig = self._state_sig()                  # skip redundant full frames (panel re-reads)

@@ -291,6 +291,14 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   the keyboard's action key says Go. The Modem window follows its content like Audio and Controls: the CW,
   RTTY and FT8 text get a share of the screen, and an SSTV picture fills the window's width at its own shape,
   with no black bars beside it (the operator, 2026-11-28).
+- **Transmitting, the VFO shows where it transmits; SPLIT beside the VFOs.** On the FT‑991A and FT‑891, while
+  the radio transmits (from TeleRig or its own mic), the digits show the transmit frequency in red, as the
+  radio's own display does: the repeater shift (+ or -, the band's offset, in FM) or, while split, VFO‑B.
+  The line under them then says where it receives. On receive that line says where it will transmit, now
+  for split too (VFO‑B is read). SPLIT, with QUICK SPL and TXW, moved from the TX tab to the Radio tab under
+  A=B and SWAP, and the TX tab's DUP keys, which did nothing on a Yaesu (its shift is the SHIFT picker in
+  the RX tab), are gone there (the operator, 2026-11-30, on a repeater). An Icom's digits stay as its radio
+  reports them while it transmits.
 
 ### v0.4.0 — the Modem window (CW, RTTY, FT8, SSTV), Spots, Recorder, WSJT-X bridge, Update now
 - **WSJT-X bridge.** WSJT-X, JS8Call, Fldigi or a logger set to "Hamlib NET rigctl" connects to

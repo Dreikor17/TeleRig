@@ -528,8 +528,12 @@
       renderFreq($("subFreq"), 0, false);
     } else {
       const data = (s.data || 0) > 0;             // DATA mode belongs to the operating band
-      fillBand("main", s.main, s.active_band !== "sub", data && s.active_band !== "sub");
-      fillBand("sub", s.sub, s.active_band === "sub", data && s.active_band === "sub");
+      // transmitting: the operating band's digits show where it transmits (the repeater shift, a split's
+      // VFO-B), as the radio's own display does. Only where the server works that out (tx_freq: a Yaesu,
+      // which keeps freq the dial's while it transmits); an Icom's digits stay as its radio reports them.
+      const txHz = s.ptt && typeof s.tx_freq === "number" ? txFreq(s) : 0;
+      fillBand("main", s.main, s.active_band !== "sub", data && s.active_band !== "sub", txHz);
+      fillBand("sub", s.sub, s.active_band === "sub", data && s.active_band === "sub", txHz);
     }
     // no-scope radios (Yaesu CAT): no sweeps. While RX audio runs we draw an AF
     // spectrum (afTimer); otherwise drive the band plan + freq labels from the freq.
@@ -682,9 +686,12 @@
       el.appendChild(sp);
     }
   }
-  function fillBand(name, b, active, data) {
+  // txHz: transmitting somewhere other than the dial: the operating band's digits show that, lit as TX
+  function fillBand(name, b, active, data, txHz) {
     if (!b) return;
-    renderFreq($(name + "Freq"), b.freq, !!active);
+    const tx = active && txHz > 0;
+    renderFreq($(name + "Freq"), tx ? txHz : b.freq, !!active);
+    { const f = $(name + "Freq"); if (f) f.classList.toggle("tx-freq", tx); }
     $(name + "Mode").textContent = (b.mode_name || "") + (data && b.mode_name ? "-D" : "");   // USB-D, like the radio
     $(name + "Fil").textContent = b.filter_name || "";
     const bw = $(name + "Bw"), hz = active ? passbandHz() : 0;
@@ -745,18 +752,20 @@
   // ---- the line under the operating band's digits (the VFO's option A, 2026-11-22) ----
   // Left: what the frequency is: a calling frequency (spots.js SpotsPanel.here), else the band plan's segment
   // there (bandplan.js), else nothing (your memories' names are not shown: the operator, 2026-11-22). Right: where a
-  // transmission goes when the radio's repeater shift moves it (txShifted), with the offset the radio
-  // itself reports; nothing when that isn't known, or for split (the other VFO's frequency isn't read).
-  // Built again only when what it says changes.
-  function txShifted(s) {
+  // transmission goes when it isn't the dial (txFreq): the repeater shift, with the offset the radio itself
+  // reports, or a Yaesu's VFO-B while split; nothing when that isn't known (an Icom's split: its other VFO
+  // isn't read). While the digits show where it transmits (transmitting: fillBand), it says where it
+  // receives instead. Built again only when what it says changes.
+  function txShifted(s) {                                         // an Icom's DUP (0F: 1 DUP- / 2 DUP+)
     const off = +s.offset || 0, f = +s.freq || 0;
-    if (!(off > 0) || !(f > 0)) return 0;
-    if (currentRadio && currentRadio.protocol === "yaesu") {      // OS: 1 + / 2 -, in FM only
-      if (!FM_FAMILY.includes(s.mode_name) || !((s.rpt_shift || 0) > 0)) return 0;
-      return s.rpt_shift === 1 ? f + off : f - off;
-    }
-    if (!((s.duplex || 0) > 0)) return 0;                         // Icom 0F: 1 DUP- / 2 DUP+
+    if (!(off > 0) || !(f > 0) || !((s.duplex || 0) > 0)) return 0;
     return s.duplex === 1 ? f - off : f + off;
+  }
+  // where a transmission goes when it isn't the dial: the server's tx_freq where the radio's code works it
+  // out (a Yaesu: the shift in FM, VFO-B while split: yaesu.py _tx_of), else an Icom's DUP; 0 = on the dial
+  function txFreq(s) {
+    if (typeof s.tx_freq === "number") return s.tx_freq > 0 && s.tx_freq !== s.freq ? s.tx_freq : 0;
+    return txShifted(s);
   }
   function whatsHere(hz) {
     let hit = null;
@@ -770,8 +779,9 @@
     const el = $(elId);
     if (!el) return;
     const on = isActive && !!s.connected && !blanked && (s.freq || 0) > 0;
-    const hit = on ? whatsHere(s.freq) : null, tx = on ? txShifted(s) : 0;
-    const key = (hit ? hit.kind + "|" + hit.name + "|" + (hit.note || "") : "") + "|" + tx;
+    const hit = on ? whatsHere(s.freq) : null, tx = on ? txFreq(s) : 0;
+    const split = (s.split || 0) > 0, keyed = !!s.ptt && typeof s.tx_freq === "number";   // the digits show tx
+    const key = (hit ? hit.kind + "|" + hit.name + "|" + (hit.note || "") : "") + "|" + tx + "|" + split + "|" + keyed;
     if (el._key === key) return;
     el._key = key;
     el.textContent = "";                              // nothing to say: an empty line (it keeps its height)
@@ -783,10 +793,15 @@
       el.appendChild(name);
     }
     if (tx) {
-      const t = document.createElement("span");
+      const t = document.createElement("span"), how = split ? "Split" : "The repeater shift";
       t.className = "ctx-tx";
-      t.textContent = "TX " + formatFreq(tx);
-      t.title = "The repeater shift transmits on " + formatFreq(tx) + " MHz";
+      if (keyed) {                                    // the digits are where it transmits: say where it listens
+        t.textContent = "RX " + formatFreq(s.freq);
+        t.title = how + ": transmitting on " + formatFreq(tx) + " MHz (the digits), receiving on " + formatFreq(s.freq) + " MHz";
+      } else {
+        t.textContent = "TX " + formatFreq(tx);
+        t.title = (split ? "Split transmits on VFO-B, " : "The repeater shift transmits on ") + formatFreq(tx) + " MHz";
+      }
       el.appendChild(t);
     }
   }
@@ -2199,6 +2214,12 @@
     // VFO A=B / SWAP: hide when the rig has no CI-V equalize/exchange (old CI-V only selects A/B)
     document.querySelectorAll('[data-act="vfo"][data-code="160"], [data-act="vfo"][data-code="176"]')
       .forEach(b => { b.style.display = capHas("vfo_swap", true) ? "" : "none"; });
+    // SPLIT beside the VFOs (QUICK SPL and TXW in it are a Yaesu's: syncExtPanel), where the radio has split
+    { const sr = $("splitRow"); if (sr) sr.style.display = capHas("split", true) ? "" : "none"; }
+    // the TX tab's DUP keys: an Icom's (0F); a Yaesu has none over CAT, its shift is the FM panel's SHIFT
+    { const dup = capHas("duplex", true), dr = $("dupRow"), t = $("ritGrpTitle");
+      if (dr) dr.style.display = dup ? "" : "none";
+      if (t) t.textContent = dup ? "RIT · DUP" : "RIT"; }
     updateConnFields();
     renderMenu(p);
     syncExtPanel(state);         // show/hide the WIDTH/CONTOUR/APF/CW/ops groups for this radio+mode
