@@ -434,6 +434,20 @@
     const st = state || {}, key = st.meter && st.meter !== "S" ? st.meter : "PO";
     const mk = meterMarks(key), at = (raw) => Math.max(0, Math.min(100, raw / 255 * 100));
     el.textContent = "";
+    // the radio's own screen (screens.js): its name beside the bar, its own printed scale under it
+    const scr = window.RadioScreen && RadioScreen.active() ? RadioScreen.txScale(key) : null;
+    if (scr) {
+      if ($("scrTxLab")) $("scrTxLab").textContent = scr.label;
+      (scr.marks || []).forEach(([t, pct], i, a) => {
+        const sp = document.createElement("span");
+        sp.textContent = t;
+        sp.style.left = pct + "%";
+        sp.style.transform = i === 0 && pct <= 1 ? "none" : i === a.length - 1 && pct > 92 ? "translateX(-100%)" : "translateX(-50%)";
+        el.appendChild(sp);
+      });
+      if (blk) { blk.style.setProperty("--m-warn", "100%"); blk.style.setProperty("--m-bad", "100%"); }
+      return;
+    }
     const add = (text, pct, align) => {
       const sp = document.createElement("span");
       sp.textContent = text;
@@ -504,6 +518,12 @@
     }
   }
   function updateState(s) {
+    if ((s.menu_layout || "") !== menuLayoutSeen) {    // the radio's menu numbering is known now (Setup tab)
+      menuLayoutSeen = s.menu_layout || "";
+      state.menu_layout = s.menu_layout;
+      refreshMenuNums();
+      if (menuLayoutSeen && s.connected) readOpenMenuGroups();   // the items held back until it was known
+    }
     const justConnected = !state.connected && s.connected;
     const connChanged = !!state.connected !== !!s.connected || (s.connected && state.radio !== s.radio);
     state = s;
@@ -529,8 +549,9 @@
     } else {
       const data = (s.data || 0) > 0;             // DATA mode belongs to the operating band
       // transmitting: the operating band's digits show where it transmits (the repeater shift, a split's
-      // VFO-B), as the radio's own display does. Only where the server works that out (tx_freq: a Yaesu,
-      // which keeps freq the dial's while it transmits); an Icom's digits stay as its radio reports them.
+      // other VFO), as the radio's own display does. Only where the server knows it (tx_freq, a number: a
+      // Yaesu, and an Icom that reads its transmit frequency, CI-V 1C 03; both keep freq the dial's while it
+      // transmits); otherwise (the IC-728, an IC-9700's SUB band: null) the digits stay as the radio reports them.
       const txHz = s.ptt && typeof s.tx_freq === "number" ? txFreq(s) : 0;
       fillBand("main", s.main, s.active_band !== "sub", data && s.active_band !== "sub", txHz);
       fillBand("sub", s.sub, s.active_band === "sub", data && s.active_band === "sub", txHz);
@@ -651,7 +672,20 @@
       scope.meta.filterBw = Passband.hz(currentRadio, s);   // a Yaesu: its WIDTH code, not filter_bw
       scope.drawOverlay();
     }
+    if (window.RadioScreen) RadioScreen.render(s, currentRadio);   // the radio's own screen: its icons, VFO-B, HI-SWR
+    noteAtas(s);
     layoutSummaries();
+  }
+  // An ATAS tune the radio didn't start (yaesu.py tune_atu: none of its CAT tune commands put it on air): say so,
+  // once a press. state.atas_refused counts them; the first frame of a connection only sets the count.
+  let atasRefusedSeen = null;
+  function noteAtas(s) {
+    const n = s.connected ? (+s.atas_refused || 0) : null;
+    if (atasRefusedSeen !== null && n !== null && n > atasRefusedSeen) {
+      TR.toast("The radio didn't start an ATAS tune from TeleRig (it was sent AC002, AC001, AC002). " +
+               "Press TUNE on the radio, or tune it by hand: key PTT and step the ATAS with \u25b2 \u25bc.", "warn", { force: true });
+    }
+    atasRefusedSeen = n;
   }
 
   const BAND_LABEL = { "144": "2 m", "430": "70 cm", "1200": "23 cm" };
@@ -752,17 +786,19 @@
   // ---- the line under the operating band's digits (the VFO's option A, 2026-11-22) ----
   // Left: what the frequency is: a calling frequency (spots.js SpotsPanel.here), else the band plan's segment
   // there (bandplan.js), else nothing (your memories' names are not shown: the operator, 2026-11-22). Right: where a
-  // transmission goes when it isn't the dial (txFreq): the repeater shift, with the offset the radio itself
-  // reports, or a Yaesu's VFO-B while split; nothing when that isn't known (an Icom's split: its other VFO
-  // isn't read). While the digits show where it transmits (transmitting: fillBand), it says where it
-  // receives instead. Built again only when what it says changes.
+  // transmission goes when it isn't the dial (txFreq): the repeater shift, or the other VFO while split, as
+  // the server says (tx_freq), else an Icom's DUP with the offset the radio itself reports; nothing when that
+  // isn't known (a split without tx_freq: its other VFO isn't read). While the digits show where it
+  // transmits (transmitting: fillBand), it says where it receives instead. Built again only when what it
+  // says changes.
   function txShifted(s) {                                         // an Icom's DUP (0F: 1 DUP- / 2 DUP+)
     const off = +s.offset || 0, f = +s.freq || 0;
     if (!(off > 0) || !(f > 0) || !((s.duplex || 0) > 0)) return 0;
     return s.duplex === 1 ? f - off : f + off;
   }
   // where a transmission goes when it isn't the dial: the server's tx_freq where the radio's code works it
-  // out (a Yaesu: the shift in FM, VFO-B while split: yaesu.py _tx_of), else an Icom's DUP; 0 = on the dial
+  // out (a Yaesu: the shift in FM, VFO-B while split: yaesu.py _tx_of; an Icom from its own answer, CI-V
+  // 1C 03: radio.py _tx_of), else an Icom's DUP (tx_freq null or absent); 0 = on the dial
   function txFreq(s) {
     if (typeof s.tx_freq === "number") return s.tx_freq > 0 && s.tx_freq !== s.freq ? s.tx_freq : 0;
     return txShifted(s);
@@ -800,7 +836,9 @@
         t.title = how + ": transmitting on " + formatFreq(tx) + " MHz (the digits), receiving on " + formatFreq(s.freq) + " MHz";
       } else {
         t.textContent = "TX " + formatFreq(tx);
-        t.title = (split ? "Split transmits on VFO-B, " : "The repeater shift transmits on ") + formatFreq(tx) + " MHz";
+        // a Yaesu's split is always VFO-B (FT3); an Icom's is the VFO not selected, A when B is
+        const other = currentRadio && currentRadio.protocol === "yaesu" ? "VFO-B" : "the other VFO";
+        t.title = (split ? "Split transmits on " + other + ", " : "The repeater shift transmits on ") + formatFreq(tx) + " MHz";
       }
       el.appendChild(t);
     }
@@ -1932,7 +1970,8 @@
       const sec = document.createElement("div"); sec.className = "menu-grp"; sec.dataset.group = g;
       // gate-exempt: viewers may open groups and read the values (F23); the inputs stay gated
       const head = document.createElement("button"); head.className = "menu-ghead gate-exempt"; head.type = "button";
-      head.innerHTML = `<span>${rhEsc(g)}</span><span class="menu-count">${byGroup[g].length}</span>`;
+      head.innerHTML = `<span>${rhEsc(g)}</span><span class="menu-count">${byGroup[g].filter(it => menuWireNum(it.num) !== null).length}</span>`;
+      sec._items = byGroup[g];
       const body = document.createElement("div"); body.className = "menu-gbody hide";
       head.addEventListener("click", () => toggleMenuGroup(g, sec, body, byGroup[g]));
       sec.appendChild(head); sec.appendChild(body); root.appendChild(sec);
@@ -1959,8 +1998,9 @@
     const adminOnly = it.critical && !TR.can("menu_critical")
       ? ' <span class="mi-admin" title="Only an admin can change this setting">' + LOCK_SVG + "admin only</span>" : "";
     name.innerHTML = `<span>${rhEsc(it.name)}${it.critical ? ' <span class="mi-warn" title="connection / transmit-sensitive">&#9888;</span>' : ''}${adminOnly}</span>` +
-                     `<span class="mi-num">${String(it.num).padStart(3, "0")}</span>`;
+                     `<span class="mi-num">${NNN(it)}</span>`;
     if (it.note) name.title = it.note;
+    row.hidden = menuWireNum(it.num) === null;     // an item this radio's menu doesn't have
     row.appendChild(name);
     if (it.readonly) {
       const ro = document.createElement("span"); ro.className = "mi-ro"; ro.dataset.role = "val"; ro.textContent = "—";
@@ -2001,7 +2041,30 @@
   function routesToLine(it, value) {
     return !!it.tx_route && it.kind === "enum" && /RTS|DTR/i.test(menuOption(it, value));
   }
-  const NNN = (it) => String(it.num).padStart(3, "0");
+  // The radio's own number for a table item (the table keeps the 2016 CAT reference's numbers): an FT-991A on
+  // its DG-ID firmware has no 088 / 089 and numbers the rest two lower from 090 up (profile menu_gone; the
+  // server works out which numbering the radio has from its answers: state.menu_layout "new" / "old").
+  // null = the radio has no such item.
+  function menuWireNum(num) {
+    const gone = (currentRadio && currentRadio.menu_gone) || [];
+    if (!gone.length || state.menu_layout !== "new" || num < Math.min(...gone)) return num;
+    if (gone.includes(num)) return null;
+    return num - gone.filter(g => g < num).length;
+  }
+  const NNN = (it) => String(menuWireNum(it.num) ?? it.num).padStart(3, "0");
+  // the numbering became known (or changed with another radio): the numbers, the items it lacks, the counts
+  let menuLayoutSeen = "";
+  function refreshMenuNums() {
+    document.querySelectorAll(".menu-item[data-num]").forEach(row => {
+      const it = menuItems[+row.dataset.num]; if (!it) return;
+      row.hidden = menuWireNum(it.num) === null;
+      const n = row.querySelector(".mi-num"); if (n) n.textContent = NNN(it);
+    });
+    document.querySelectorAll(".menu-grp").forEach(sec => {
+      const c = sec.querySelector(".menu-count");
+      if (c && sec._items) c.textContent = sec._items.filter(it => menuWireNum(it.num) !== null).length;
+    });
+  }
   const TOT_Q = (it) => `Turn "${it.name}" (menu ${NNN(it)}) OFF? The radio's own transmit time-out is the ` +
     "hardware backstop if a transmission ever sticks.";
   const ROUTE_Q = (it, value) => `Set "${it.name}" to ${menuOption(it, value)}? Routing PTT to RTS/DTR can key ` +
@@ -2173,7 +2236,28 @@
     // meter buttons: only the meters the rig supports; its own TX scale (meter_marks), the peak starts over
     if (Array.isArray(cap.meters)) document.querySelectorAll('[data-act="meter"][data-meter]')
       .forEach(b => { b.style.display = cap.meters.includes(b.dataset.meter) ? "" : "none"; });
+    if (window.RadioScreen) RadioScreen.apply(p);     // the radio's own screen in the VFO tile, or TeleRig's layout
     meterPeak.kind = ""; renderTxScale();
+    if ($("meterBlock")) $("meterBlock").dataset.scale = "";   // the scale is drawn again on the next frame
+    // TBW: an Icom's WIDE / MID / NAR (16 58); a Yaesu's SSB TX BPF choices, as its menu names them (tbw_options)
+    { const row = $("tbwRow");
+      if (row) {
+        row.style.display = capHas("tbw", true) ? "" : "none";
+        const opts = Array.isArray(p.tbw_options) && p.tbw_options.length ? p.tbw_options : ["WIDE", "MID", "NAR"];
+        const key = opts.join("|");
+        if (row.dataset.opts !== key) {
+          row.dataset.opts = key;
+          row.querySelectorAll(".tbw").forEach(b => b.remove());
+          opts.forEach((o, i) => {
+            const b = document.createElement("button");
+            b.className = "key tbw" + (opts.length > 3 ? " sm" : "");
+            b.dataset.act = "tbw"; b.dataset.w = String(i);
+            b.textContent = o;
+            if (p.tbw_menu) b.title = "SSB TX BPF: " + o + " Hz (the radio's TX bandwidth menu)";
+            row.appendChild(b);
+          });
+        }
+      } }
     // no-scope radios (Yaesu CAT): hide the scope-only controls, show the notice
     const noScope = p.has_scope === false;
     const ns = $("noScope"); if (ns) ns.hidden = !noScope;

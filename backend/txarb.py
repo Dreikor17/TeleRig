@@ -222,7 +222,12 @@ class TxArbiter:
             r.stop_cw()
         elif k == "vox":
             r.set_rx_func("vox", False)
-        # tune: nothing reliable to send
+        elif k == "tune":
+            # nothing reliable to send to the radio; a Yaesu just sends no further tune command (an ATAS tune
+            # tries one command after another: yaesu.py tune_stop)
+            stop = getattr(r, "tune_stop", None)
+            if callable(stop):
+                stop()
 
     def _flush(self) -> None:
         try:

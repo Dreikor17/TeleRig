@@ -8,6 +8,12 @@ Transcribed from the Yaesu *FT-991A CAT Operation Reference Manual*
 087 RADIO ID is read-only. `critical=True` marks connection/transmit-sensitive items
 (CAT link, PC keying, PTT/port routing, per-band max power) so the UI confirms before write.
 
+The numbers are the 2016 CAT reference's. The FT-991A's DG-ID firmware (the operator's radio, and the 2021
+Operating Manual's menu table) has no 088 DIGITAL SQL TYPE / 089 DIGITAL SQL CODE, so its items from 090 up
+are two lower (143 TUNER SELECT is its 141), and it adds 153 WIRES DG-ID (not in this table). yaesu.py puts
+the radio's own numbers on the wire (profile menu_probe / menu_gone); this table keeps the older ones.
+112 SSB TX BPF's first choice is 100-3000 as that radio's menu table says (the 2016 reference: 50-3000).
+
 A few items the manual numbers with index gaps (028, 072, 077) or that the source text
 rendered ambiguously (102, 103) carry a placeholder/`note`; verify those on the radio
 (read→echo) before trusting the index — see docs/ADDING-A-RADIO.md.
@@ -191,7 +197,7 @@ FT991A_MENU = [
     _level(109, "SSB OUT LEVEL", "SSB"),
     MenuItem(110, "SSB PTT SELECT", "SSB", kind="enum", digits=1, options=_PTT_SEL, critical=True, tx_route=True),
     MenuItem(111, "SSB PORT SELECT", "SSB", kind="enum", digits=1, options=["DATA", "USB"], critical=True),
-    MenuItem(112, "SSB TX BPF", "SSB", kind="enum", digits=1, options=["50-3000", "100-2900", "200-2800", "300-2700", "400-2600"], unit="Hz"),
+    MenuItem(112, "SSB TX BPF", "SSB", kind="enum", digits=1, options=["100-3000", "100-2900", "200-2800", "300-2700", "400-2600"], unit="Hz"),
     # --- Contour / APF / Notch ---
     MenuItem(113, "APF WIDTH", "Contour/Notch", kind="enum", digits=1, options=["NARROW", "MEDIUM", "WIDE"]),
     MenuItem(114, "CONTOUR LEVEL", "Contour/Notch", kind="signed-int", digits=3, min=-40, max=20),

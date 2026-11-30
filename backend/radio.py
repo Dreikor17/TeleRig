@@ -251,6 +251,10 @@ class Radio:
         self._ptt_deadline: Optional[float] = None   # PTT failsafe deadline (monotonic)
         self._cw_deadline: Optional[float] = None    # CW-TX auto-stop deadline (monotonic)
         self._switch_at = 0.0                         # monotonic time of the last MAIN/SUB switch
+        # where it transmits (1C 03, profile.civ_tx_freq): (the answer, the dial the radio last answered
+        # when it came) -> state["tx_freq"] (_tx_of); None = not read yet
+        self._tx_read: Optional[tuple] = None
+        self._heard_hz: Optional[int] = None          # the dial as the radio last answered it (03 / 00)
 
         self.state = self._fresh_state()
 
@@ -346,6 +350,10 @@ class Radio:
         self._menu_vals = {}
         self._reader = civ.FrameReader()
         self._scope = civ.ScopeAssembler()
+        self._tx_read = None
+        self._heard_hz = None
+        if self._tx_freq_on():
+            self.state["tx_freq"] = None              # where it transmits: not known until 1C 03 answers
         if getattr(transport, "supports_audio", False):
             transport.on_audio = self._dispatch_audio
         try:
@@ -398,6 +406,8 @@ class Radio:
         self._write(self._b(0x21, 0x01))                 # RIT on/off
         self._write(self._b(0x0F))                       # split / duplex
         self._write(self._b(0x0C))                       # duplex offset
+        if self._tx_freq_due():
+            self._write(self._b(0x1C, 0x03))             # the transmit frequency (where it transmits)
         self._write(self._b(0x1C, 0x01))                 # internal antenna tuner status
         self._write(self._b(0x1B, 0x00))                 # FM repeater tone frequency
 
@@ -509,6 +519,10 @@ class Radio:
             if time.monotonic() - self._switch_at < 0.3:
                 return                                   # ignore stale reads right after a band switch
             f = civ.bcd_to_freq(self._payload(s, d))
+            if f and self._is_tx_answer(f):
+                return                                   # transmitting: where it transmits, not the dial
+            if f:
+                self._heard_hz = f
             if f and f != self.state["freq"]:
                 self.state["freq"] = f
                 changed = True
@@ -591,6 +605,16 @@ class Radio:
                 self.state["offset"] = civ.offset_from_bcd(raw); changed = True
         elif c == 0x1C and s == 0x01 and d:              # internal antenna tuner status (00/01/02)
             self.state["tuner"] = 1 if d[0] in (1, 2) else 0; changed = True
+        elif c == 0x1C and s == 0x03 and d and self._tx_freq_on():
+            # the transmit frequency (5-byte BCD, as 03): kept with the dial the radio last answered, so
+            # the shift follows the dial between reads (_tx_of). Not while SUB operates (the IC-9700
+            # transmits from MAIN), nor a stale answer right after a band switch.
+            if time.monotonic() - self._switch_at < 0.3 or not self._tx_band_ok():
+                return
+            raw = civ.bcd_to_freq(d[:5])
+            if raw:
+                self._tx_read = (raw, self._heard_hz or int(self.state.get("freq") or 0))
+                changed = True
         elif c == 0x1C and s == 0x00 and d and fr.from_addr != civ.DEFAULT_CTRL_ADDR:
             # TX status (00 receive, 01 transmit) from the RADIO (not an echo of our own 1C 00 xx):
             # status only, it keys nothing. A key TeleRig did not make shows here first.
@@ -635,6 +659,50 @@ class Radio:
     def _recalc_tone_mode(self) -> None:
         # Icom reports TONE (16 42) + TSQL (16 43) separately; fold them into the shared tone_mode.
         self.state["tone_mode"] = 1 if getattr(self, "_tsql_on", 0) else (2 if getattr(self, "_tone_on", 0) else 0)
+
+    # -- where it transmits (CI-V 1C 03, profile.civ_tx_freq) -----------------
+    def _tx_freq_on(self) -> bool:
+        """This radio answers 1C 03, read the transmit frequency (never a legacy CI-V radio)."""
+        return bool(getattr(self.profile, "civ_tx_freq", False)) and not getattr(self.profile, "civ_legacy", False)
+
+    def _tx_band_ok(self) -> bool:
+        """The operating band is the one that transmits. The IC-9700 transmits from its MAIN band only
+        (Basic manual p. 3-2), so while SUB operates, its dial is not what a transmission is worked out from."""
+        return not (getattr(self.profile, "dual_watch", False) and self.state.get("active_band") == "sub")
+
+    def _tx_freq_due(self) -> bool:
+        return self._tx_freq_on() and self._tx_band_ok()
+
+    def _read_tx_freq(self) -> None:
+        """Read where it transmits now (after a split / duplex / offset / VFO change): the dial (03) first,
+        then 1C 03, so the two answers come back as a pair."""
+        if self._tx_freq_due():
+            self._write(self._b(0x03))
+            self._write(self._b(0x1C, 0x03))
+
+    def _tx_of(self, f: int) -> Optional[int]:
+        """Where a transmission goes from the dial frequency f, when that isn't f itself: while split, the
+        other VFO (1C 03's answer as it is); else f moved as far as the answer was off the dial when it came
+        (a repeater shift follows the dial, so a tune needs no new read). 0 = it transmits on f; None = not
+        known (not read yet, or SUB operates)."""
+        if self._tx_read is None or not self._tx_band_ok():
+            return None
+        raw, heard = self._tx_read
+        if (self.state.get("split") or 0) > 0:
+            return raw if raw != f else 0
+        shift = raw - heard
+        return f + shift if shift and f > 0 else 0
+
+    def _is_tx_answer(self, f: int) -> bool:
+        """While the radio transmits, a frequency answer (03, 00) that is where the transmission goes is not
+        taken as the dial (should the radio answer with its TX frequency while transmitting; the CI-V guides
+        don't say): freq stays the receive frequency, so the shift is never put on twice (yaesu.py
+        _note_dial). Any other answer while transmitting is the dial turned."""
+        if not self.state.get("ptt") or not self._tx_freq_on():
+            return False
+        cur = int(self.state.get("freq") or 0)
+        tx = self._tx_of(cur)
+        return bool(tx) and f != cur and f == tx
 
     # -- polling -------------------------------------------------------------
     def _poll(self) -> None:
@@ -682,6 +750,8 @@ class Radio:
                     self._write(self._b(0x1C, 0x00))
                 if tick % panel_n == 0:                  # ~1.2s: catch panel changes
                     self._write(self._b(0x03))
+                    if self._tx_freq_due():              # where it transmits, read right after the dial
+                        self._write(self._b(0x1C, 0x03))
                     self._write(self._b(0x04))
                     if self._data_capable():
                         self._write(self._b(0x1A, 0x06))  # DATA mode follows the mode
@@ -798,6 +868,7 @@ class Radio:
 
     def select_vfo(self, code: int) -> None:
         self._write(self._b(0x07, code))
+        self._read_tx_freq()                              # another VFO, A=B or a swap: where it transmits now
 
     # -- memory recall (CI-V 08 / 0A) — RX-side, no transmit. Used by old rigs (IC-728) that keep
     #    real memory channels; the freq/mode poll follows whatever the radio then displays.
@@ -819,6 +890,8 @@ class Radio:
         self._write(self._b(0x07, 0xD0 if band == "main" else 0xD1))
         self.state["active_band"] = band
         self._switch_at = time.monotonic()                # ignore stale freq/mode reads briefly
+        self._tx_read = None                              # where it transmits: read again (the poll) on MAIN
+        self._heard_hz = None
         self._write(self._b(0x07, 0xD2, b"\x00"))         # confirm the new operating band
         b = self.state[band]                              # reflect target band immediately
         self.state["freq"] = b["freq"]
@@ -923,6 +996,7 @@ class Radio:
         if on:
             self.state["duplex"] = 0                       # split and duplex are exclusive modes
         self._write(self._b(0x0F, 0x01 if on else 0x00))
+        self._read_tx_freq()                              # where it transmits now
         self._emit_state()
 
     def set_duplex(self, mode: int) -> None:
@@ -930,6 +1004,7 @@ class Radio:
         self.state["duplex"] = mode
         self.state["split"] = 0
         self._write(self._b(0x0F, 0x10 + mode))
+        self._read_tx_freq()                              # where it transmits now
         self._emit_state()
 
     def set_offset(self, hz: int) -> None:
@@ -942,6 +1017,7 @@ class Radio:
         hz = max(0, min(99_999_900, int(hz) // 100 * 100))
         self.state["offset"] = hz
         self._write(self._b(0x0D, None, civ.offset_to_bcd(hz)))
+        self._read_tx_freq()                              # where a shifted transmission goes now
         self._emit_state()
 
     # -- Icom operating controls: FM tone, APF, break-in, filter shape --------
@@ -1097,6 +1173,9 @@ class Radio:
         return json.dumps(out, sort_keys=True, default=str)
 
     def _emit_state(self) -> None:
+        if self._tx_freq_on():
+            # where a transmission goes (the VFO shows it under the digits, and in them while transmitting)
+            self.state["tx_freq"] = self._tx_of(int(self.state.get("freq") or 0))
         self._mirror_active()
         if not self.on_state:
             return

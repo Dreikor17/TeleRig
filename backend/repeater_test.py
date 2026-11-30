@@ -199,7 +199,9 @@ for pid in ("ic7300mk2", "ic728"):
 rr = Radio(IC9700)
 rr._tp = tap = Tap()
 rr.set_offset(600_000)
-C("... the IC-9700's writes exactly one 0D frame", tap.frames, [civ.build(0x0D, None, b"\x00\x60\x00", radio_addr=IC9700.civ_addr)])
+C("... the IC-9700's writes exactly one 0D frame, then reads where it now transmits (03, 1C 03: icom_tx_freq_test)", tap.frames,
+  [civ.build(0x0D, None, b"\x00\x60\x00", radio_addr=IC9700.civ_addr), civ.build(0x03, radio_addr=IC9700.civ_addr),
+   civ.build(0x1C, 0x03, radio_addr=IC9700.civ_addr)])
 for pid in ("ft991a", "ft891"):
     y = YaesuRadio(P[pid])
     sent = []

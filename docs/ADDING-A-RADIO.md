@@ -224,7 +224,26 @@ this list whenever a radio turns up something new.
   `state["tx_freq"]`, and while the radio transmits a frequency answer that is that TX frequency is not
   taken as the dial, so the shift is never added twice whichever way a radio answers
   (`backend/tx_freq_test.py`). On a new radio, find out what its frequency read answers while it
-  transmits shifted or split; an Icom has `1C 03` to read the TX frequency (not used yet).
+  transmits shifted or split. An Icom says it itself: `1C 03` reads the TX frequency (the IC‑9700 and
+  IC‑7300MK2, profile `civ_tx_freq`; `backend/icom_tx_freq_test.py`).
+- **A firmware update can renumber the SET menu.** The FT‑991A's DG‑ID firmware has no 088 DIGITAL SQL TYPE
+  / 089 DIGITAL SQL CODE, so its items from 090 up are two lower than in the 2016 CAT reference (TUNER
+  SELECT 141, not 143) and it adds 153 WIRES DG‑ID; TeleRig read and wrote the neighbouring item for every
+  number from 088 up (2026‑11‑30, found when it never saw the ATAS selected). Profile `menu_probe` /
+  `menu_gone`: the radio's answer to an item whose value is a different width in the two numberings says
+  which it has, `yaesu.py` `_ex_out` / `_ex_in` put the radio's numbers on the wire and nothing that moves is
+  read or written before that (`backend/menu_numbering_test.py`). On a new radio, compare the CAT
+  reference's menu list with the newest operating manual's, and ask the operator for a number or two off
+  the radio itself.
+- **Which CAT command starts an ATAS tune isn't documented.** `AC002` ("tuning start") is for the internal
+  tuner; with TUNER SELECT = ATAS it didn't start a tune on the operator's FT‑991A (TeleRig on air, the
+  radio silent, 2026‑11‑30), and on the radio a short press of TUNE is what starts one. `yaesu.py`
+  `_ATAS_TRIES` sends `AC002`, `AC001`, `AC002`, each only after the one before didn't put the radio on air
+  in 3 s, and says which one did (`state.atas_cmd`): cut the list to that one once it is known.
+- **HI‑SWR is the radio's, not a CAT flag.** No CAT read says HI‑SWR; TeleRig lights it when the SWR reading
+  (`RM6`, read while transmitting whatever meter is picked) reaches the radio's own 3:1 mark (profile
+  `hi_swr_raw`: on the FT‑991A's screen the 3.0 sits under S9, about raw 121). Check it against a known load
+  when one is to hand.
 - **Only a sideband mode's audio is a copy of the band.** The audio scope (radios with no scope over CAT)
   maps a tone to the dial plus or minus its pitch, and every mode it didn't know fell through to USB, so
   FM on 467.550 MHz was labelled 467.550.000 to 467.553.600 and a tap would have retuned by a tone's

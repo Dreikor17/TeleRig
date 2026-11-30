@@ -215,6 +215,30 @@ class RadioProfile:
     # the Modem window says when the filter cuts what a mode needs, and offers to center it
     # (waterfall.js Passband.dataFix). {} = none. See docs/ADDING-A-RADIO.md.
     data_menus: dict = field(default_factory=dict)
+    # Yaesu menu numbers that moved with a firmware update. The FT-991A's DG-ID firmware took 088 DIGITAL SQL
+    # TYPE and 089 DIGITAL SQL CODE out of its menu, so every item from 090 up is two lower there (TUNER SELECT
+    # 143 -> 141, SSB TX BPF 112 -> 110) and 153 WIRES DG-ID was added at the end; the operator's radio (2026-11-30)
+    # numbers it so, the 2016 CAT reference the table came from does not. The table (menu) keeps the older
+    # numbers, the ones the rest of the code names; yaesu.py works out which numbering the radio has from its
+    # answer to menu_probe and puts the radio's own numbers on the wire (_ex_out / _ex_in).
+    #   menu_probe  a menu item whose answer is a different width in the two numberings (FT-991A 143: TUNER
+    #               SELECT, 1 digit, in the older one; VOX GAIN, 3 digits, in the newer). 0 = the menu never moved.
+    #   menu_gone   the table's items the newer numbering doesn't have (FT-991A (88, 89)).
+    # Until the probe has answered, no item at or past the first gone one is read or written.
+    # See docs/ADDING-A-RADIO.md.
+    menu_probe: int = 0
+    menu_gone: tuple = ()
+    # Yaesu SSB TX bandwidth: the SET-menu item that holds it (SSB TX BPF: FT-991A 112 in the table's numbers,
+    # FT-891 11-09); the TX tab's TBW keys are its choices, the lit one follows the radio's answer
+    # (state tbw = the choice's index). 0 = none (an Icom's TBW is CI-V 16 58: WIDE / MID / NAR).
+    tbw_menu: int = 0
+    # The SWR reading (RM 0..255) at the radio's own 3:1 mark, where its screen says HI-SWR. The FT-991A's
+    # SWR scale shares the bar with its S scale, its 3.0 under S9: about 0.475 of the bar, read off its
+    # screen (manual p.24 and the operator's photo, 2026-11-30), so raw 121, if RM spans the bar as the
+    # S-meter does (not checked against a known load). 0 = no HI-SWR indicator.
+    hi_swr_raw: int = 0
+    # The radio's own screen in the VFO tile (frontend/screens.js): "ft991a". "" = TeleRig's VFO layout.
+    screen: str = ""
     make: str = "Icom"            # manufacturer, shown before the model in the picker
     protocol: str = "civ"         # "civ" (Icom CI-V) | "yaesu" (Yaesu CAT)
     # Old/limited CI-V rigs (IC-728, ~1990) speak ONLY the classic command set 0x00-0x0E:
@@ -223,6 +247,11 @@ class RadioProfile:
     # whose command byte is > 0x0E on the wire, (b) use a minimal connect/poll (just 03/04), and
     # (c) send mode-only 06 (no filter byte, except CW narrow). See docs/ADDING-A-RADIO.md.
     civ_legacy: bool = False
+    # Icom CI-V 1C 03, "read the transmit frequency" (5-byte BCD, the frequency's own format): where a
+    # transmission goes, the repeater shift and the other VFO while split included. radio.py reads it with
+    # the frequency poll into state["tx_freq"] (the VFO shows it, and in its digits while transmitting).
+    # False = the radio has no such command (the IC-728), and no state["tx_freq"] is kept.
+    civ_tx_freq: bool = False
     has_scope: bool = True        # False = no spectrum/waterfall over the control link
     has_network: bool = True      # False = COM-only (no RS-BA1/LAN) -> hide the LAN option
     default_baud: int = 115200    # default serial baud for the connection bar
@@ -264,7 +293,9 @@ class RadioProfile:
                 mnotch_widths=[0, 1, 2] if self.protocol != "yaesu" else ([0, 2] if self.notch_width_menu else []),
                 # VOX keys the transmitter off the mic: an Icom's is a TX claim (the PTT rules), a Yaesu's is
                 # never armed (yaesu.py), so its VOX key and level are not offered
-                tx_funcs=["comp", "mon"] if self.protocol == "yaesu" else ["comp", "vox", "mon"], tbw=True,
+                # TBW: an Icom's 16 58; a Yaesu's SSB TX BPF menu item where the profile names it (tbw_menu)
+                tx_funcs=["comp", "mon"] if self.protocol == "yaesu" else ["comp", "vox", "mon"],
+                tbw=self.protocol != "yaesu" or bool(self.tbw_menu),
                 meters=["S", "PO", "SWR", "ALC", "COMP", "Vd", "Id"],
                 cw_tx=bool(self.cw_send), menus=bool(self.menu),
                 narrow=self.protocol == "yaesu",
@@ -309,6 +340,11 @@ class RadioProfile:
             "has_cw_tx": bool(self.cw_send),
             "cw_sides": self.cw_sides, "cw_pitch_hz": self.cw_pitch_hz,
             "data_menus": self.data_menus,
+            "menu_gone": list(self.menu_gone),
+            "tbw_menu": self.tbw_menu,
+            "tbw_options": next((list(m.options) for m in self.menu if m.num == self.tbw_menu), []),
+            "hi_swr_raw": self.hi_swr_raw,
+            "screen": self.screen,
             "transports": asdict(self.transports) if self.transports else None,
             "capabilities": asdict(self.capabilities) if self.capabilities else None,
             "menu": [asdict(m) for m in self.menu],
@@ -357,6 +393,7 @@ IC9700 = RadioProfile(
            (10000, "10 kHz"), (12500, "12.5 kHz"), (25000, "25 kHz")],
     default_step=25000,
     dual_watch=True,                # MAIN + SUB receivers
+    civ_tx_freq=True,               # 1C 03, the transmit frequency (CI-V guide p. 11, its format p. 13)
     menu=IC9700_MENU,
     connect_help=[
         {"title": "USB (CI-V)", "items": [
@@ -419,6 +456,7 @@ IC7300MK2 = RadioProfile(
            (5000, "5 kHz"), (9000, "9 kHz"), (10000, "10 kHz")],
     default_step=100,
     has_tuner=True,                               # IC-7300MK2 has an internal ATU (1C 01)
+    civ_tx_freq=True,                             # 1C 03, the transmit frequency (CI-V guide p. 14, its format p. 16)
     preamp_labels=["OFF", "P.AMP1", "P.AMP2"],    # 16 02: two preamp stages
     capabilities=Capabilities(
         preamp=True, att=True, tuner=True, dual_watch=False,
@@ -494,7 +532,11 @@ FT991A = RadioProfile(
     # menu 033 CAT RTS=DISABLE + menu 060 PC KEYING=DTR and opens the sibling port DTR-low.
     # RTS keying on the CAT port is forbidden (collides with CAT RTS -> breaks PTT).
     cw_send="line", cw_line="dtr",
-    atas_read="EX143;",             # TUNER SELECT (0 OFF/1 INT/2 EXT/3 ATAS/4 LAMP) -> ATAS = 3
+    atas_read="EX143;",             # TUNER SELECT (0 OFF/1 INT/2 EXT/3 ATAS/4 LAMP) -> ATAS = 3 (141 on the DG-ID firmware)
+    menu_probe=143, menu_gone=(88, 89),   # the DG-ID firmware numbers its menu two lower from 090 up (above)
+    tbw_menu=112,                   # 112 SSB TX BPF (110 on the DG-ID firmware): the TBW keys
+    hi_swr_raw=121,                 # its screen's SWR 3.0 mark (under S9): HI-SWR
+    screen="ft991a",                # the VFO tile is drawn like its own screen (manual p.24)
     cw_sides={"CW-USB": 1, "CW-LSB": -1},   # CW-U (MD3) / CW-L (MD7): the mode is the side
     cw_disp_read="EX059;",          # 059 CW FREQ DISPLAY: 0 DIRECT FREQ / 1 PITCH OFFSET (default)
     # 080-083 RPT SHIFT 28 / 50 / 144 / 430 MHz (kHz): the offset a + or - shift (OS) uses there
@@ -568,6 +610,7 @@ FT891 = RadioProfile(
     # 09-04 / 09-05 RPT SHIFT 28 / 50 MHz (kHz): the offset a + or - shift (OS) uses there
     rpt_offset_menus=((904, 28_000_000, 29_700_000), (905, 50_000_000, 54_000_000)),
     notch_width_menu=1204,          # 12-04 IF NOTCH WIDTH: 0 NARROW / 1 WIDE (CAT reference p8)
+    tbw_menu=1109,                  # 11-09 SSB TX BPF: the TBW keys
     # 08-01 DATA MODE (PSK / OTHERS), 08-02 PSK TONE, 08-03 OTHER DISP, 08-04 OTHER SHIFT
     data_menus={"mode": 801, "tone": 802, "disp": 803, "shift": 804},
     default_freq=14_074_000,

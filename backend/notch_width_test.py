@@ -1,7 +1,7 @@
 """A Yaesu's manual notch width and frequency — run: python -m backend.notch_width_test
 
 The FT-991A and FT-891 set the manual (IF) notch's width with a SET-menu item, IF NOTCH WIDTH, NARROW or
-WIDE (FT-991A 116, FT-891 12-04; profile.notch_width_menu), not with the Icom's three widths (16 57). The
+WIDE (FT-991A 116, its DG-ID firmware's 114; FT-891 12-04; profile.notch_width_menu), not with the Icom's three widths (16 57). The
 DSP tab's keys are 0 WIDE / 1 MID / 2 NAR; a Yaesu shows WIDE and NAR (capabilities.mnotch_widths).
 
   1. connect reads the item; NARROW / WIDE -> state mnotch_w 2 / 0 and mnotch_w_ok; a key writes the
@@ -67,9 +67,10 @@ r = YaesuRadio(FT991A)
 frames = []
 r.on_state = lambda st: frames.append((st.get("mnotch_w"), st.get("mnotch_w_ok")))
 sim = SpySim(FT991A)
+sim.menu_layout = "old"           # the 2016 CAT reference's numbering, the table's (the DG-ID one: 1b below)
 r.connect(sim, FT991A)
 try:
-    C("connect reads the item", "EX116;" in sim.sent, True)
+    C("connect reads the item", wait(lambda: "EX116;" in sim.sent), True)
     C("the radio answers WIDE (its factory default): mnotch_w 0, the keys may write", wait(lambda: r.state.get("mnotch_w_ok")) and r.state["mnotch_w"], 0)
     sent = len(sim.sent)
     r.set_mnotch_w(2)
@@ -98,6 +99,20 @@ try:
     # 3. the notch frequency is read back with the panel
     C("the panel reads the notch frequency (BP01)", wait(lambda: "BP01;" in sim.sent, 6.0), True)
     C("... into mnotch_pos (the sim's 1000 Hz: 100 of 320)", wait(lambda: r.state.get("mnotch_pos") == round(100 / 320 * 255), 6.0), True)
+finally:
+    r.disconnect()
+
+# -- 1b. the FT-991A's DG-ID firmware: the same item is its 114 (menu_gone: 088 / 089 taken out) ------------
+r = YaesuRadio(FT991A)
+sim = SpySim(FT991A)                # the simulator's default: the DG-ID numbering, as on the operator's radio
+r.connect(sim, FT991A)
+try:
+    C("DG-ID numbering: connect reads its 114", wait(lambda: "EX114;" in sim.sent) and "EX116;" not in sim.sent, True)
+    C("... WIDE, the keys may write", wait(lambda: r.state.get("mnotch_w_ok")) and r.state["mnotch_w"], 0)
+    sent = len(sim.sent)
+    r.set_mnotch_w(2)
+    C("... NAR: EX1140, read back", sim.sent[sent:sent + 2], ["EX1140;", "EX114;"])
+    C("... the state follows", wait(lambda: r.state["mnotch_w"] == 2), True)
 finally:
     r.disconnect()
 

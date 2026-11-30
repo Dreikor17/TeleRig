@@ -130,6 +130,11 @@
           <div class="b-offs" id="mainOffs"></div>
           <div class="ind-strip" id="mainInd"></div>
           <div class="b-ctx" id="mainCtx"></div>
+          <!-- the radio's own screen (profile.screen, screens.js): what only it shows. Hidden on the TeleRig layout. -->
+          <span class="scr-only scr-clock" id="scrClock" aria-hidden="true"></span>
+          <span class="scr-only scr-hiswr" id="scrHiSwr" hidden title="The SWR went past 3:1 while transmitting (the radio's HI-SWR)">HI-SWR</span>
+          <div class="scr-only scr-icons" id="scrIcons" aria-label="Functions in use"></div>
+          <div class="scr-only scr-sub" id="scrSub"></div>
         </div>
         <div class="bandrow" data-act="select_band" data-band="sub" id="rowSub" title="Operate the SUB band">
           <div class="b-top">
@@ -148,6 +153,9 @@
         </div>
       </div>
       <div class="meter" id="meterBlock">
+        <div class="scr-only scr-mframe" aria-hidden="true"></div>
+        <i class="scr-only scr-mlab scr-mlab-s" aria-hidden="true">S</i>
+        <i class="scr-only scr-mlab scr-mlab-tx" id="scrTxLab" aria-hidden="true">PO</i>
         <div class="meter-scale"><span>S1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>+20</span><span>+40</span><span>+60</span></div>
         <div class="meter-track"><div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div><i class="meter-peak" id="meterPeak" aria-hidden="true"></i></div>
         <div class="meter-tx-scale" id="meterTxScale" aria-hidden="true"></div>
@@ -378,7 +386,7 @@
         <button class="key tog" data-act="rxfunc" data-fn="mon" id="monBtn">MON</button>
         <button class="key tog" data-act="toggle" data-fn="param_eq" id="paramEqBtn" title="Parametric microphone equalizer on/off">P-EQ</button>
       </div>
-      <div class="row step-row">
+      <div class="row step-row" id="tbwRow">
         <span class="step-label">TBW</span>
         <button class="key tbw" data-act="tbw" data-w="0">WIDE</button>
         <button class="key tbw" data-act="tbw" data-w="1">MID</button>
@@ -749,6 +757,7 @@
 <script src="/static/waterfall.js"></script>
 <script src="/static/bandplan.js"></script>
 <script src="/static/layout.js"></script>
+<script src="/static/screens.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/freqentry.js"></script>
 <script src="/static/cwtool.js"></script>

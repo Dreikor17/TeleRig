@@ -115,6 +115,12 @@ class YaesuRadio:
         self.state["dual_watch"] = False
         self.state["freq_b"] = 0      # VFO-B (FB): where a split transmits; 0 = not read yet
         self.state["tx_freq"] = 0     # where a transmission goes when not on the dial (_tx_of); 0 = on it
+        # which menu numbering the radio has (profile menu_probe / menu_gone): "old", "new", None = not known yet
+        self._menu_layout = None if getattr(self.profile, "menu_probe", 0) else "old"
+        self._menu_resend = False     # the poll sends the menu reads held back until the numbering was known
+        self._tune_thread: Optional[threading.Thread] = None   # a tune being watched (_watch_tune)
+        self._tune_cancel = threading.Event()  # STOP / disconnect: no further tune command is sent
+        self._ac_tuning = False       # the radio's AC answer says it is tuning (AC002)
 
     # -- lifecycle -----------------------------------------------------------
     def connect(self, transport, profile=None) -> None:
@@ -135,6 +141,17 @@ class YaesuRadio:
         self.state["freq_b"] = 0  # VFO-B: not known until its FB answer
         self.state["tx_freq"] = 0
         self.state["mnotch_w_ok"] = False   # the notch width keys wait for the radio's IF NOTCH WIDTH answer
+        self._menu_layout = None if getattr(self.profile, "menu_probe", 0) else "old"
+        self.state["menu_layout"] = self._menu_layout or ""
+        self._menu_resend = False
+        self.state["mode_b"] = ""     # VFO-B's mode (OI): not known until its answer
+        self.state["tuning"] = False  # an antenna-tuner / ATAS tune under way (_watch_tune)
+        self.state["atas_refused"] = 0   # counts the ATAS tunes the radio didn't start (the page says so)
+        self.state["atas_cmd"] = ""   # the CAT command(s) an ATAS tune started with
+        self.state["hi_swr"] = False  # the SWR went past the radio's 3:1 mark this transmission (HI-SWR)
+        self.state["swr_raw"] = 0
+        self._tune_cancel.set()
+        self._ac_tuning = False
         transport.start(self._on_bytes)
         self.state["connected"] = True
         self.state["transport"] = transport.name
@@ -155,7 +172,13 @@ class YaesuRadio:
         # so the Modem window can say when DATA-USB / DATA-LSB cuts what a mode needs
         data = tuple(menu_engine.yaesu_read_cmd(self._menu_index[n])
                      for n in (getattr(self.profile, "data_menus", None) or {}).values() if n in self._menu_index)
-        self._panel_cmds = self._SETTINGS + ex + rpt + notch + data
+        # ...and the SSB TX BPF item (the TBW keys: _note_tbw)
+        tb = getattr(self.profile, "tbw_menu", 0)
+        tbw = (menu_engine.yaesu_read_cmd(self._menu_index[tb]),) if tb in self._menu_index else ()
+        # ...and, first, the menu item whose answer says which numbering the radio has (_note_menu_layout)
+        pr = getattr(self.profile, "menu_probe", 0)
+        probe = (f"EX{pr:0{self._ex_width}d};",) if pr else ()
+        self._panel_cmds = probe + tuple(c for c in self._SETTINGS + ex + rpt + notch + data + tbw if c not in probe)
         # AF (the radio's own speaker, in the room with the radio) starts at 0 on every connect, before
         # the panel is read back (as in radio.py; the page asks before turning it up)
         self._send("AG0000;")
@@ -215,6 +238,7 @@ class YaesuRadio:
 
     def disconnect(self) -> None:
         self._poll_stop.set()
+        self._tune_cancel.set()
         if self._poll_thread:
             self._poll_thread.join(timeout=1.0)
             self._poll_thread = None
@@ -253,8 +277,9 @@ class YaesuRadio:
 
     # -- wire ----------------------------------------------------------------
     def _send(self, cmd: str) -> None:
+        cmd = self._ex_out(cmd)
         tp = self._tp
-        if tp:
+        if tp and cmd:
             try:
                 tp.write(cmd.encode("ascii"))
             except Exception:
@@ -273,9 +298,93 @@ class YaesuRadio:
         if len(self._rxbuf) > 512:        # never let a stray un-terminated reply grow
             self._rxbuf = ""
 
+    # -- the radio's own menu numbers (profile menu_probe / menu_gone) --------------------------------
+    def _menu_wire(self, n: int):
+        """The radio's own number for the table's item n; None = this radio has no such item, or which
+        numbering it has isn't known yet and n is one that moves."""
+        gone = getattr(self.profile, "menu_gone", ()) or ()
+        if not gone or n < min(gone) or self._menu_layout == "old":
+            return n
+        if self._menu_layout is None or n in gone:
+            return None
+        return n - sum(1 for g in gone if g < n)
+
+    def _menu_logical(self, w: int):
+        """The table's number for the radio's item w (the inverse of _menu_wire); None = not known yet."""
+        gone = getattr(self.profile, "menu_gone", ()) or ()
+        if not gone or w < min(gone) or self._menu_layout == "old":
+            return w
+        if self._menu_layout is None:
+            return None
+        n = w
+        for g in sorted(gone):
+            if g <= n:
+                n += 1
+        return n
+
+    def _ex_out(self, cmd: str) -> str:
+        """A command on its way to the radio, its EX items renumbered as the radio numbers them; an item the
+        radio doesn't have, or one that moves before the numbering is known, is left out (nothing sent for it).
+        The probe's own read goes as it is: its answer says which numbering the radio has."""
+        if "EX" not in cmd or not getattr(self.profile, "menu_gone", ()):
+            return cmd
+        w, probe = self._ex_width, getattr(self.profile, "menu_probe", 0)
+        parts, out = cmd.split(";"), []
+        tail = parts.pop()                         # what follows the last ';' ("" for a whole command)
+        for part in parts:
+            if part.startswith("EX") and len(part) >= 2 + w and part[2:2 + w].isdigit():
+                n = int(part[2:2 + w])
+                if not (self._menu_layout is None and n == probe and len(part) == 2 + w):
+                    wn = self._menu_wire(n)
+                    if wn is None:
+                        continue
+                    part = f"EX{wn:0{w}d}{part[2 + w:]}"
+            out.append(part + ";")
+        return "".join(out) + tail
+
+    def _ex_in(self, m: str):
+        """An EX answer from the radio, renumbered as the table numbers it (None: not one to take: an item
+        that moves, before the numbering is known). The probe's answer settles the numbering first."""
+        gone = getattr(self.profile, "menu_gone", ()) or ()
+        w = self._ex_width
+        if not gone or len(m) < 2 + w or not m[2:2 + w].isdigit():
+            return m
+        wn, val = int(m[2:2 + w]), m[2 + w:]
+        if self._menu_layout is None and wn == getattr(self.profile, "menu_probe", 0):
+            self._note_menu_layout(val)
+        n = self._menu_logical(wn)
+        if n is None:
+            return None
+        return f"EX{n:0{w}d}{val}"
+
+    def _note_menu_layout(self, val: str) -> None:
+        """The probe answered: a value as wide as the table's item there is the older numbering, one as wide
+        as the item the newer numbering has there is the newer (FT-991A 143: TUNER SELECT 1 digit / VOX
+        GAIN 3). Then every menu read held back meanwhile goes out, in the radio's own numbers."""
+        probe, gone = getattr(self.profile, "menu_probe", 0), getattr(self.profile, "menu_gone", ())
+        n_new = probe
+        for g in sorted(gone):
+            if g <= n_new:
+                n_new += 1
+        it_old, it_new = self._menu_index.get(probe), self._menu_index.get(n_new)
+        if it_old is None or it_new is None or not val.isdigit():
+            return
+        if len(val) == it_old.digits and len(val) != it_new.digits:
+            self._menu_layout = "old"
+        elif len(val) == it_new.digits:
+            self._menu_layout = "new"
+        else:
+            return
+        self.state["menu_layout"] = self._menu_layout
+        self._emit_state()
+        self._menu_resend = True      # the poll sends them (not from here: this runs inside the radio's answer)
+
     def _parse(self, msg: str) -> None:  # noqa: C901 - flat prefix dispatch, kept readable
         m = msg
         if m.startswith("EX") and len(m) >= 6 and m[2:5].isdigit():
+            m = self._ex_in(m)                 # the radio's menu numbers -> the table's
+            if m is None:
+                return
             # A few menu items ride the state channel too (_EX_STATE): TUNER SELECT, so the UI
             # shows the ATAS up/down controls only when ATAS is the selected tuner; CW BFO and CW
             # FREQ DISPLAY, which place CW on the AF scope. `m` has no trailing ';' here
@@ -297,6 +406,9 @@ class YaesuRadio:
             changed = self._note_dial(int(m[2:11]))
         elif m.startswith("FB") and len(m) >= 11 and m[2:11].isdigit():
             self.state["freq_b"] = int(m[2:11])                   # VFO-B: where a split transmits
+        elif m.startswith("OI") and len(m) >= 22 and m[5:14].isdigit():   # VFO-B's IF: its frequency and mode
+            self.state["freq_b"] = int(m[5:14])
+            self.state["mode_b"] = MD_DECODE.get(m[21].upper(), self.state.get("mode_b", ""))
         elif m.startswith("MD0") and len(m) >= 4:
             name = MD_DECODE.get(m[3].upper())
             if name:
@@ -311,6 +423,8 @@ class YaesuRadio:
             if key and self.state.get("meter") == key:
                 self.state["meter_val"] = min(255, int(m[3:6])); meter_changed = True
             changed = False
+            if key == "SWR":
+                changed = self._note_swr(min(255, int(m[3:6])))
         elif m.startswith("PC") and len(m) >= 5 and m[2:5].isdigit():
             self.state["rfpwr"] = _unscale(int(m[2:5]), self._max_watts())
         elif m.startswith("AG0") and len(m) >= 6 and m[3:6].isdigit():
@@ -396,10 +510,19 @@ class YaesuRadio:
             self.state["rit"] = 1 if m[2] == "1" else 0
         elif m.startswith("AC") and len(m) >= 5 and m[4] in ("0", "1", "2"):
             self.state["tuner"] = 1 if m[4] in ("1", "2") else 0  # AC00X: 0 off, 1 on, 2 tuning
+            self._ac_tuning = m[4] == "2"
         elif m.startswith("IF") and len(m) >= 14 and m[5:14].isdigit():
-            changed = self._note_dial(int(m[5:14]))               # freq only; mode via MD0;
+            changed = self._note_dial(int(m[5:14]))               # freq; mode via MD0;
+            if len(m) >= 19 and m[14] in "+-" and m[15:19].isdigit():   # ...and the clarifier offset (Hz)
+                hz = int(m[15:19]) * (-1 if m[14] == "-" else 1)
+                if hz != self.state.get("rit_freq"):
+                    self.state["rit_freq"] = hz
+                    changed = True
         elif m.startswith("TX") and len(m) >= 3:
-            self.state["ptt"] = m[2] in ("1", "2")                # status only; never keyed here
+            ptt = m[2] in ("1", "2")                              # status only; never keyed here
+            if ptt and not self.state.get("ptt"):
+                self.state["hi_swr"] = False                      # a new transmission: its own SWR
+            self.state["ptt"] = ptt
         else:
             changed = False
         if changed:
@@ -408,6 +531,8 @@ class YaesuRadio:
             self._emit_meter()           # meter-only: tiny frame, no full-state re-serialize
 
     def _set_freq_state(self, hz: int) -> None:
+        if hz != self.state.get("freq"):
+            self.state["hi_swr"] = False             # HI-SWR was the last frequency's
         self.state["freq"] = hz
         self.state["main"]["freq"] = hz
         self._sync_offset()                          # another band: its own repeater offset
@@ -465,6 +590,40 @@ class YaesuRadio:
             self.state["mnotch_w"] = 2 if val == "NARROW" else 0
         return (self.state["mnotch_w_ok"], self.state.get("mnotch_w")) != before
 
+    def _note_swr(self, raw: int) -> bool:
+        """An SWR reading (RM6): while the radio transmits, one at or past its 3:1 mark (profile hi_swr_raw)
+        lights HI-SWR, as its screen does; it stays lit after the transmission (a tune that couldn't match)
+        until the next one or another frequency. True when HI-SWR changed."""
+        self.state["swr_raw"] = raw
+        lim = getattr(self.profile, "hi_swr_raw", 0)
+        if not lim or not self.state.get("ptt") or self.state.get("hi_swr") or raw < lim:
+            return False
+        self.state["hi_swr"] = True
+        return True
+
+    def _note_tbw(self, num: int, val) -> bool:
+        """The SSB TX BPF item answered (profile tbw_menu): state tbw = the index of its choice. True when it
+        changed."""
+        if not num or num != getattr(self.profile, "tbw_menu", 0):
+            return False
+        it = self._menu_index.get(num)
+        if it is None or val not in (it.options or []):
+            return False
+        i = it.options.index(val)
+        if self.state.get("tbw") == i:
+            return False
+        self.state["tbw"] = i
+        return True
+
+    def set_tbw(self, w: int) -> None:
+        """The TBW keys: the SSB TX BPF item set to choice w, then read back (set_menu): the lit key follows
+        the radio's answer. Nothing when the radio has no such item or w isn't one of its choices."""
+        num = getattr(self.profile, "tbw_menu", 0)
+        it = self._menu_index.get(num)
+        if it is None or not it.options or not 0 <= int(w) < len(it.options):
+            return
+        self.set_menu(num, it.options[int(w)])
+
     def set_mnotch_w(self, width: int) -> None:
         """The manual notch's width: a Yaesu has two, its IF NOTCH WIDTH menu item's WIDE (0) and NARROW
         (2); MID (1) it doesn't have. Written only once the radio has answered that item as NARROW / WIDE
@@ -506,12 +665,13 @@ class YaesuRadio:
     # fast-changing freq/mode/smeter/tx out of here; those poll every cycle.
     _SETTINGS = ("PC;", "AG0;", "RG0;", "SQ0;", "MG;", "GT0;",
                  "NB0;", "NL0;", "NR0;", "RL0;", "BC0;", "BP00;", "BP01;",   # (BP01: the notch frequency)
-                 "PA0;", "RA0;", "LK;", "NA0;", "FT;", "FB;", "RT;", "AC;",   # (FB: VFO-B, a split's TX)
+                 "PA0;", "RA0;", "LK;", "NA0;", "FT;", "FB;", "OI;", "RT;", "AC;",   # (FB: VFO-B, a split's TX; OI its mode)
                  "CT0;", "CN00;", "CN01;", "OS0;",     # FM Tone/DCS mode + tone/DCS number + shift
                  "SH0;", "CO00;", "CO01;", "CO02;", "CO03;",   # width + contour/APF
                  "ML0;", "ML1;", "PR0;", "PR1;", "TS;",        # monitor + processor/param-EQ + TXW
                  "BI;", "KR;", "KS;", "KP;", "CS;",            # CW break-in/keyer/speed/pitch/spot
-                 "SC;", "FS;")                                  # scan + fast step
+                 "SC;", "FS;",                                  # scan + fast step
+                 "IF;")                                         # the clarifier offset (the radio's screen: CLAR)
     # SET-menu items the UI needs outside the Settings tab: (profile read attribute, state key).
     # Read on connect and with the panel round-robin; a value change emits a full state frame.
     _EX_STATE = (("atas_read", "tuner_select"),   # TUNER SELECT: 3 = ATAS (antenna up/down)
@@ -535,11 +695,22 @@ class YaesuRadio:
             # to RX on its own; clear the 'transmitting' flag once it's done.
             if self._cw_deadline and time.monotonic() >= self._cw_deadline:
                 self.stop_cw()
+            if self._menu_resend:                    # the menu numbering just became known: the reads held back
+                self._menu_resend = False
+                for c in getattr(self, "_panel_cmds", ()):
+                    if c.startswith("EX") and not self._poll_stop.is_set():
+                        self._send(c)
+                        time.sleep(self._CMD_DT)
             self._send("SM0;")                       # S-meter — every cycle (the fast needle)
             time.sleep(self._CMD_DT)
             mkey = self.state.get("meter", "S")      # selected TX meter (S comes from SM0)
             if mkey in YAESU_METER and tx_meter_due(self.state) and not self._poll_stop.is_set():
                 self._send(f"RM{YAESU_METER[mkey]};")
+                time.sleep(self._CMD_DT)
+            # while it transmits, the SWR too whatever the meter shows (HI-SWR: _note_swr), every other cycle
+            if (self.state.get("ptt") and mkey != "SWR" and cyc % 2 == 1 and getattr(self.profile, "hi_swr_raw", 0)
+                    and not self._poll_stop.is_set()):
+                self._send("RM6;")
                 time.sleep(self._CMD_DT)
             if cyc % 4 == 0 and not self._poll_stop.is_set():      # freq / mode / PTT ~3x/s
                 split = (self.state.get("split") or 0) > 0           # ...and VFO-B while split: it transmits there
@@ -623,10 +794,12 @@ class YaesuRadio:
         if code == 0xA0:                              # A=B (copy VFO-A -> VFO-B)
             self._send("AB;")
             self._send("FB;")                         # VFO-B read back now, not with the round-robin
+            self._send("OI;")                         # ...and its mode
         elif code == 0xB0:                            # swap A/B
             self._send("SV;")
             self._send("FA;")
             self._send("FB;")
+            self._send("OI;")
         # 0x00/0x01 (select A/B): the FT-991A has no active-VFO selector — no-op.
 
     # Memory recall is an IC-728 (legacy CI-V) feature; no-op on Yaesu so the shared dispatch is safe.
@@ -868,14 +1041,81 @@ class YaesuRadio:
         self._send("AC001;" if on else "AC000;")
         self._emit_state()
 
+    # The CAT commands an ATAS tune is asked for with, in turn, each only when the one before hasn't started
+    # it within _TUNE_START_S. Yaesu doesn't say which one starts an ATAS-120A tune on the FT-991A: AC002
+    # ("tuning start") didn't on the operator's radio (2026-11-30: TeleRig on air, the radio silent); on the
+    # radio, a SHORT press of TUNE starts an ATAS tune, the press AC001 stands for with the internal tuner.
+    # state atas_cmd says which one started it, so the list can be cut down to that one.
+    _ATAS_TRIES = ("AC002;", "AC001;", "AC002;")
+    _TUNE_START_S = 3.0          # how long a tune command has to show the radio transmitting
+    _TUNE_MAX_S = 60.0           # how long a tune is watched at most (the radio ends it itself)
+
     def tune_atu(self) -> None:
-        """Start an antenna-tuner cycle (AC002). Operator-triggered — this keys a brief carrier
-        to tune (the same TX boundary as PTT). The radio self-limits the cycle, and the hardware
-        TX time-out set on connect is the backstop if it ever sticks. Tuning puts the ATU in line."""
-        if not self.state.get("connected"):
+        """Start an antenna-tuner cycle. Operator-triggered — the radio keys a brief carrier to tune
+        (the same TX boundary as PTT). The radio self-limits the cycle, and the hardware TX time-out set on
+        connect is the backstop if it ever sticks. With TUNER SELECT = ATAS (tuner_select 3) it is the
+        ATAS-120A's tune (the radio steps the antenna until the SWR is low): _ATAS_TRIES, one after another
+        until the radio transmits; when none starts it, state atas_refused counts up and the page says so.
+        Otherwise the internal tuner: AC002, which also puts it in line. Either way state tuning is True
+        until the radio is back on receive (_watch_tune). Nothing is sent while the radio is transmitting."""
+        if not self.state.get("connected") or self.state.get("ptt"):
             return
-        self.state["tuner"] = 1
-        self._send("AC002;")
+        if self._tune_thread and self._tune_thread.is_alive():
+            return                                    # one tune at a time
+        atas = self.state.get("tuner_select") == 3
+        if not atas:
+            self.state["tuner"] = 1
+        self._tune_cancel = threading.Event()
+        self.state["tuning"] = True
+        self.state["atas_cmd"] = ""
+        self._emit_state()
+        tries = self._ATAS_TRIES if atas else ("AC002;",)
+        self._tune_thread = threading.Thread(target=self._watch_tune, args=(tries, atas, self._tune_cancel),
+                                             daemon=True, name="yaesu-tune")
+        self._tune_thread.start()
+
+    def tune_stop(self) -> None:
+        """STOP (the TX arbiter, txarb): no further tune command is sent. Nothing is sent to the radio: its own
+        tune ends on its own (or with its TUNE key)."""
+        self._tune_cancel.set()
+
+    def _tune_started(self) -> bool:
+        """The radio is tuning: it transmits (its TX answer) or its AC answer says tuning (AC002). (Not a PO
+        reading: what a Yaesu's RM answers on receive isn't documented.)"""
+        return bool(self.state.get("ptt")) or self._ac_tuning
+
+    def _watch_tune(self, tries, atas: bool, cancel: threading.Event) -> None:
+        sent = []
+        started = False
+        for cmd in tries:
+            if cancel.is_set() or self._tp is None or self._tune_started():
+                break
+            self._send(cmd)
+            sent.append(cmd.rstrip(";"))
+            end = time.monotonic() + self._TUNE_START_S
+            while time.monotonic() < end and not cancel.is_set() and self._tp is not None:
+                cancel.wait(0.3)
+                self._send("AC;TX;")                   # reads only: is it tuning, is it transmitting
+                if self._tune_started():
+                    started = True
+                    break
+            if started:
+                break
+        if started:
+            if atas:
+                self.state["atas_cmd"] = " ".join(sent)
+            self._emit_state()
+            end = time.monotonic() + self._TUNE_MAX_S
+            quiet = 0
+            while time.monotonic() < end and self._tp is not None and not self._poll_stop.is_set():
+                time.sleep(0.3)
+                self._send("AC;TX;")
+                quiet = 0 if self._tune_started() else quiet + 1
+                if quiet >= 3:                         # about 1 s on receive: the tune is over
+                    break
+        elif atas and sent and not cancel.is_set() and self._tp is not None:
+            self.state["atas_refused"] = int(self.state.get("atas_refused") or 0) + 1
+        self.state["tuning"] = False
         self._emit_state()
 
     def atas_step(self, direction: int) -> None:
@@ -1052,9 +1292,10 @@ class YaesuRadio:
             return
         self._menu_vals[it.num] = val
         self._emit_menu({it.num: val})
-        rpt = self._note_rpt_offset(it.num, val)   # a repeater offset or the notch width: they ride
-        notch = self._note_notch_width(it.num, val)  # the state channel too
-        if rpt or notch:
+        rpt = self._note_rpt_offset(it.num, val)   # a repeater offset, the notch width or the TX
+        notch = self._note_notch_width(it.num, val)  # bandwidth: they ride the state channel too
+        tbw = self._note_tbw(it.num, val)
+        if rpt or notch or tbw:
             self._emit_state()
 
     def _emit_menu(self, values: dict) -> None:
@@ -1071,7 +1312,7 @@ class YaesuRadio:
     def _noop(self, *a, **k) -> None:
         return
 
-    set_tbw = set_duplex = _noop
+    set_duplex = _noop
     set_span = set_scope_mode = _noop
     set_apf_lvl = set_bkin_lvl = set_filter_shape = _noop   # Icom-only operating controls
 

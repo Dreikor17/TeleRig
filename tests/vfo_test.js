@@ -33,9 +33,10 @@
  *  T8. the line under the operating band's digits: a calling frequency (SpotsPanel.here, its note as the
  *      title), else the band plan's segment (bandplan.js, its description as the title), else nothing (no
  *      memory names); on the right the frequency a transmission goes to: an Icom's DUP -/+ with the offset
- *      the radio reports (none while it isn't known, none for an Icom's split: its other VFO isn't read), a
- *      Yaesu's as the server works it out (tx_freq: its shift in FM, its VFO-B while split; 0 = none); only
- *      the operating band's, nothing while disconnected; text stays text; the same line is not built again
+ *      the radio reports when there is no tx_freq (none while it isn't known, none for split: its other VFO
+ *      isn't read), else as the server says (tx_freq: a Yaesu's shift in FM, its VFO-B while split; an
+ *      Icom's 1C 03 answer, its split titled "the other VFO"; 0 = none); only the operating band's, nothing
+ *      while disconnected; text stays text; the same line is not built again
  *  T9. the wheel over a digit steps it once a notch, whatever the wheel: a plain notch one step, a quick
  *      turn a step a notch; a high-resolution notch (many small events) one step, not one an event; a
  *      touchpad swipe a step at once, then one a notch's travel; Firefox's lines and pixels the same; a
@@ -45,9 +46,10 @@
  *  T10. transmitting, the operating band's digits show where it transmits, as the radio's own display does
  *      (the operator, 2026-11-30, on a repeater): a Yaesu's tx_freq (a + or - shift, a split's VFO-B), the
  *      digits lit as TX and the line under them saying where it receives; back on receive, the dial again;
- *      simplex (tx_freq 0, or the dial itself): the dial; an Icom (no tx_freq: its frequency read while it
- *      transmits isn't known to be the dial's): its digits as reported, its DUP still on the line; the wheel
- *      over the TX digits still steps the dial (the receive frequency) by the digit's place
+ *      simplex (tx_freq 0, or the dial itself): the dial; an Icom with tx_freq (CI-V 1C 03: radio.py) the
+ *      same: a DUP- shift, a split's other VFO, 0 on simplex; an Icom with no tx_freq (null: not read yet,
+ *      or the IC-9700's SUB operating; absent: the IC-728): its digits as reported, its DUP still on the
+ *      line; the wheel over the TX digits still steps the dial (the receive frequency) by the digit's place
  */
 "use strict";
 const { makeEnv } = require("./fakedom");
@@ -365,6 +367,14 @@ async function main() {
     const spl = await go({ radio: "ft991a", freq: 14200000, mode_name: "USB", split: 1, tx_freq: 14205000 });
     eq([spl[spl.length - 1], e.$("mainCtx").querySelector(".ctx-tx").title], [["ctx-tx", "TX 14.205.000"], "Split transmits on VFO-B, 14.205.000 MHz"],
        "T8 a Yaesu's split: its VFO-B");
+    const ispl = await go({ radio: "ic7300mk2", freq: 14200000, mode_name: "USB", split: 1, tx_freq: 14195000 });
+    eq([ispl[ispl.length - 1], e.$("mainCtx").querySelector(".ctx-tx").title], [["ctx-tx", "TX 14.195.000"], "Split transmits on the other VFO, 14.195.000 MHz"],
+       "T8 an Icom's split, as its 1C 03 says (tx_freq): the other VFO");
+    eq([await go(Object.assign({ duplex: 1, offset: 600000, tx_freq: 146340000 }, RPT)), await go(Object.assign({ duplex: 1, offset: 600000, tx_freq: 0 }, RPT)),
+        await go(Object.assign({ duplex: 1, offset: 600000, tx_freq: null }, RPT))],
+       [[["ctx-name plan", "Rptr outputs"], ["ctx-tx", "TX 146.340.000"]], [["ctx-name plan", "Rptr outputs"]],
+        [["ctx-name plan", "Rptr outputs"], ["ctx-tx", "TX 146.340.000"]]],
+       "T8 an Icom with tx_freq: its word (0 = on the dial, whatever DUP says); null (not read yet): its DUP");
     eq(await go({ radio: "ic7300mk2", freq: 10000000, mode_name: "AM" }), [], "T8 off the band plan (WWV): an empty line");
     eq([await go({ radio: "ic9700", freq: 432100000, dual_watch: true, subFreq: 432100000, active_band: "sub" }), ctx("subCtx")],
        [[], [["ctx-name plan", "SSB/CW call"]]], "T8 only the operating band's line (here SUB)");
@@ -459,6 +469,28 @@ async function main() {
        [["146520000", false, null], ["146520000", false, null]], "T10 simplex (tx_freq 0, or the dial itself): the dial");
     eq(await look({ radio: "ic9700", freq: 146940000, mode_name: "FM", duplex: 1, offset: 600000, ptt: true }),
        ["146940000", false, "TX 146.340.000"], "T10 an Icom transmitting: its digits as it reports them, its DUP on the line");
+    // an Icom that reads where it transmits (CI-V 1C 03: radio.py _tx_of): the same as a Yaesu
+    const IRPT = { radio: "ic9700", freq: 146940000, mode_name: "FM", duplex: 1, offset: 600000, tx_freq: 146340000 };
+    eq(await look(IRPT), ["146940000", false, "TX 146.340.000"], "T10 an Icom with tx_freq, receiving (DUP-): the dial, TX under it");
+    eq(await look(Object.assign({ ptt: true }, IRPT)), ["146340000", true, "RX 146.940.000"],
+       "T10 ... transmitting: the digits where it transmits, lit as TX, and RX under them");
+    check(/^The repeater shift: transmitting on 146\.340\.000 MHz \(the digits\), receiving on 146\.940\.000 MHz$/.test(e.$("mainCtx").querySelector(".ctx-tx").title),
+          "T10 ... the line's title says both: " + e.$("mainCtx").querySelector(".ctx-tx").title);
+    eq(await look(IRPT), ["146940000", false, "TX 146.340.000"], "T10 ... back on receive: the dial again");
+    eq(await look({ radio: "ic7300mk2", freq: 14200000, mode_name: "USB", split: 1, tx_freq: 14195000, ptt: true }),
+       ["14195000", true, "RX 14.200.000"], "T10 an Icom's split: the other VFO in the digits");
+    eq(await look({ radio: "ic7300mk2", freq: 14200000, mode_name: "USB", tx_freq: 0, ptt: true }), ["14200000", false, null],
+       "T10 an Icom on simplex (tx_freq 0): the dial");
+    eq(await look({ radio: "ic9700", freq: 146940000, mode_name: "FM", duplex: 1, offset: 600000, tx_freq: null, ptt: true }),
+       ["146940000", false, "TX 146.340.000"], "T10 an Icom with tx_freq null (not read yet): its digits as reported, its DUP on the line");
+    {
+      e.state({ radio: "ic9700", freq: 432100000, mode_name: "FM", dual_watch: true, subFreq: 432100000, active_band: "sub", tx_freq: null, ptt: true,
+                main: { freq: 146940000, mode_name: "FM", filter_name: "FIL1" } });
+      for (let i = 0; i < 3; i++) await e.flush();
+      const dig = (id) => e.$(id).querySelectorAll(".fd").map((d) => d.textContent).join("");
+      eq([dig("mainFreq"), e.$("mainFreq").classList.contains("tx-freq"), dig("subFreq"), e.$("subFreq").classList.contains("tx-freq")],
+         ["146940000", false, "432100000", false], "T10 an IC-9700 with SUB operating (tx_freq null): both bands' digits as reported, none lit as TX");
+    }
     // the wheel over the TX digits steps the dial: the receive frequency, by the digit's place
     await look(Object.assign({ ptt: true }, RPT));
     const kHz = e.$("mainFreq").querySelectorAll(".fd").find((d) => d.dataset.place === "1000");

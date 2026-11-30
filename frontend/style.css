@@ -1594,3 +1594,113 @@ body.tr-nogrid .ui-resizable-handle{display:none!important}
 .screen .span-val{font-style:italic;font-weight:700}
 .screen .bandlegend{font-style:italic}
 .screen .bandlegend .lg-sw{border-radius:0}
+
+/* ---- the radio's own screen in the VFO tile (profile.screen; screens.js) ----
+   The VFO tile's own elements (the digits, the meter and its keys, the step keys) laid out the way the radio's
+   display is, plus what only that screen shows (#scrClock, #scrHiSwr, #scrIcons, #scrSub, the meter's labels).
+   One unit (--scr-u) sizes all of it, so the screen scales like a picture of the radio: a hundredth of the tile
+   body's width, or less where the tile is short (the screen is about 41.5 units tall, the meter keys under it
+   34 px); it is resolved on the tile's body box (a registered <length>, as --vfo-wcap) and inherits as px.
+   The screen is the radio's: dark in either theme. */
+@property --scr-u{syntax:"<length>";inherits:true;initial-value:6px}
+.scr-only{display:none}
+.tile-vfo>.tile-fit.scr{gap:0;--scr-u:max(3.2px,min(1cqw,calc((100cqh - 36px) / 42)));
+  --scr-font:"Arial Black","Segoe UI Black","Helvetica Neue",Arial,sans-serif;--scr-blue:#5b7bff;--scr-red:#e5200f}
+.scr .scr-only{display:revert}
+.scr #scrHiSwr[hidden]{display:none}
+.scr #bands{width:100%;max-width:calc(var(--scr-u) * 100);margin:0 auto;flex:0 0 auto;gap:0;background:#000;
+  border-radius:calc(var(--scr-u) * 1.4) calc(var(--scr-u) * 1.4) 0 0;padding:calc(var(--scr-u) * .8) 0 0}
+.scr #rowSub{display:none!important}
+.scr #rowMain{position:relative;display:grid;min-width:0;padding:0 calc(var(--scr-u) * 1.6) calc(var(--scr-u) * .6);
+  grid-template-columns:calc(var(--scr-u) * 16) minmax(0,1fr);grid-template-rows:auto auto auto 1fr auto auto;
+  grid-template-areas:"vfo clock" "mode freq" "badge freq" "txtag freq" "icons sub" "ctx ctx";
+  column-gap:calc(var(--scr-u) * 1.2);row-gap:calc(var(--scr-u) * .5);
+  border:0;border-radius:0;background:none;box-shadow:none;color:#fff;font-family:var(--scr-font)}
+.scr #rowMain:hover{border-color:transparent}
+/* the blue band behind the operating frequency (rows 2-4, edge to edge) */
+.scr #rowMain::before{content:"";grid-row:2 / 5;grid-column:1 / -1;align-self:stretch;margin:0 calc(var(--scr-u) * -1.6);
+  background:linear-gradient(90deg,#08125e 0,#0c1fc4 22%,#1430e8 100%);box-shadow:0 1px 0 #2d47ff inset}
+.scr #rowMain>*{position:relative;z-index:1}
+.scr #rowMain .b-top{display:contents}
+.scr #rowMain .band-fil,.scr #rowMain .band-bw,.scr #rowMain .b-band,.scr #rowMain .b-offs,.scr #rowMain .ind-strip{display:none}
+.scr #mainVfo{grid-area:vfo;margin:0;justify-self:start;align-self:end;font:italic 900 calc(var(--scr-u) * 4) / 1 var(--scr-font);
+  color:#fff;letter-spacing:-.02em}
+.scr #scrClock{grid-area:clock;justify-self:end;align-self:start;font:700 calc(var(--scr-u) * 2.6) / 1 var(--scr-font);color:#fff;
+  letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.scr #mainMode,.scr .scr-mode{justify-self:start;align-self:center;padding:calc(var(--scr-u) * .15) calc(var(--scr-u) * 1.2);
+  border:calc(var(--scr-u) * .3) solid #fff;border-radius:calc(var(--scr-u) * .8);background:#000;color:#fff;
+  font:700 calc(var(--scr-u) * 2.7) / 1 var(--scr-font);white-space:nowrap}
+.scr #mainMode{grid-area:mode;margin-top:calc(var(--scr-u) * .6)}
+.scr #scrHiSwr{grid-area:badge;justify-self:start;align-self:center;padding:calc(var(--scr-u) * .15) calc(var(--scr-u) * .7);
+  border-radius:calc(var(--scr-u) * .3);background:var(--scr-red);color:#fff;font:700 calc(var(--scr-u) * 2.4) / 1 var(--scr-font)}
+.scr #txTag{grid-area:txtag;justify-self:start;align-self:start;visibility:hidden;font:900 calc(var(--scr-u) * 2.6) / 1 var(--scr-font);
+  padding:calc(var(--scr-u) * .2) calc(var(--scr-u) * .8);border-radius:calc(var(--scr-u) * .3)}
+.scr #txTag.on{visibility:visible;background:var(--scr-red);color:#fff;box-shadow:none}
+/* the digits: MHz.kHz big, the 100 Hz and 10 Hz digits small after them, no 1 Hz digit (as the radio shows it) */
+.scr #rowMain .b-center{grid-area:freq;container-type:normal;min-width:0;align-items:flex-end;justify-content:center;
+  padding:calc(var(--scr-u) * .4) 0 calc(var(--scr-u) * .8)}
+.scr #bands .bandrow.active .b-center .band-freq{font:italic 900 calc(var(--scr-u) * 12) / 1 var(--scr-font);color:#fff;
+  letter-spacing:-.03em;text-shadow:0 calc(var(--scr-u) * .25) 0 rgba(0,0,40,.45)}
+.scr #bands .bandrow.active .b-center .band-freq.tx-freq{color:#ff6a5a}
+.scr .band-freq .fd-lo{font-size:.62em}
+.scr .band-freq .fd[data-place="1"],.scr .band-freq .fdsep.lo{display:none}
+.scr .band-freq .fdsep{opacity:1}
+.scr .band-freq.tunable .fd:hover{background:rgba(255,255,255,.16);box-shadow:0 0 0 1px rgba(255,255,255,.45) inset}
+.scr .vfo-entry{max-width:100%;font-size:calc(var(--scr-u) * 7.5)!important;background:#000;border-color:#fff;box-shadow:none}   /* (freqentry.js sets the digits' size) */
+.scr .vfo-entry input{width:9.4ch;padding-right:.15em;font:italic 900 1em/1 var(--scr-font);color:#fff}
+/* the icons (TUNER / ATAS red, the rest the radio's blue), two lines */
+.scr #scrIcons{grid-area:icons;align-self:center;display:flex;flex-direction:column;gap:calc(var(--scr-u) * .6);
+  min-height:calc(var(--scr-u) * 6.4);justify-content:center}
+.scr .scr-iline{display:flex;gap:calc(var(--scr-u) * .9);min-height:calc(var(--scr-u) * 2.6);align-items:center;white-space:nowrap}
+.scr .scr-ico{font:700 calc(var(--scr-u) * 2.3) / 1 var(--scr-font);color:var(--scr-blue);letter-spacing:.01em}
+.scr .scr-ico.badge{padding:calc(var(--scr-u) * .15) calc(var(--scr-u) * .5);border-radius:calc(var(--scr-u) * .3);background:var(--scr-red);color:#fff}
+.scr .scr-ico.blink{animation:scr-blink 1s steps(1,end) infinite}
+@keyframes scr-blink{50%{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.scr .scr-ico.blink{animation:none;outline:calc(var(--scr-u) * .3) solid #fff;outline-offset:1px}}
+/* under the digits: VFO-B while split (its label over its mode, its frequency), else CLAR and the offset */
+.scr #scrSub{grid-area:sub;display:flex;align-items:center;justify-content:flex-end;gap:calc(var(--scr-u) * 1.4);min-width:0;
+  color:#fff;font-family:var(--scr-font)}
+.scr .scr-sublab{display:flex;flex-direction:column;align-items:center;gap:calc(var(--scr-u) * .3)}
+.scr .scr-vfob{font:italic 900 calc(var(--scr-u) * 2.6) / 1 var(--scr-font);letter-spacing:-.02em}
+.scr .scr-sublab .scr-mode{font-size:calc(var(--scr-u) * 2.2);padding:calc(var(--scr-u) * .05) calc(var(--scr-u) * 1)}
+.scr .scr-subfreq{font:italic 900 calc(var(--scr-u) * 6.6) / 1 var(--scr-font);letter-spacing:-.03em;white-space:nowrap}
+.scr .scr-subfreq small{font-size:.66em}
+.scr .scr-clar{flex:1 1 auto;text-align:center;font:italic 900 calc(var(--scr-u) * 3.2) / 1 var(--scr-font)}
+.scr .scr-clarhz{font:900 calc(var(--scr-u) * 6) / 1 var(--scr-font);white-space:nowrap}
+/* TeleRig's line (a calling frequency, the band plan, where it transmits), small, under the screen's rows */
+.scr #mainCtx{grid-area:ctx;border-top:1px solid #1c2030;padding-top:calc(var(--scr-u) * .5);font:400 max(10px,calc(var(--scr-u) * 2)) / 1.2 var(--font-ui);color:#9aa3b5}
+.scr #mainCtx .ctx-name{color:#c9d1e0}
+.scr #mainCtx .ctx-name.plan{color:#8790a3}
+.scr #mainCtx .ctx-tx{color:#ffcf5a}
+.scr .bandrow.typing .b-ctx{display:none}
+.scr .ve-hint{grid-area:ctx;color:#c9d1e0}
+/* the meter: its box (white-edged, inside the screen's black), S and the TX meter's name beside the bar, the
+   radio's scales over and under it; white to S9, red past it. The meter keys and step keys stay under it. */
+#meterBlock.scr-m{width:100%;max-width:calc(var(--scr-u) * 100);margin:0 auto;padding:0;border-top:0;
+  grid-template-columns:calc(var(--scr-u) * 8) minmax(0,1fr) auto;
+  grid-template-areas:"slab scale scale" "slab bar bar" "tlab txs txs" "keys keys step";column-gap:0;row-gap:0}
+#meterBlock.scr-m .scr-mframe{grid-row:1 / 4;grid-column:1 / -1;position:relative;background:#000;
+  border-radius:0 0 calc(var(--scr-u) * 1.4) calc(var(--scr-u) * 1.4);min-height:calc(var(--scr-u) * 11.5)}
+#meterBlock.scr-m .scr-mframe::before{content:"";position:absolute;inset:calc(var(--scr-u) * .4) calc(var(--scr-u) * 1.4) calc(var(--scr-u) * 1.2);
+  border:calc(var(--scr-u) * .28) solid #d9dce2;border-radius:calc(var(--scr-u) * 1.1)}
+#meterBlock.scr-m .scr-mlab{position:relative;z-index:1;justify-self:end;padding-right:calc(var(--scr-u) * 1.2);
+  font:italic 900 calc(var(--scr-u) * 3.4) / 1 var(--scr-font);color:#fff}
+#meterBlock.scr-m .scr-mlab-s{grid-area:slab;align-self:center;margin-top:calc(var(--scr-u) * 1.2);font-size:calc(var(--scr-u) * 3.8)}
+#meterBlock.scr-m .scr-mlab-tx{grid-area:tlab;align-self:start;margin-top:calc(var(--scr-u) * .1)}
+#meterBlock.scr-m .meter-scale,#meterBlock.scr-m .meter-track,#meterBlock.scr-m .meter-tx-scale{position:relative;z-index:1;margin-right:calc(var(--scr-u) * 3.4)}
+#meterBlock.scr-m .meter-scale{height:calc(var(--scr-u) * 3.2);margin-top:calc(var(--scr-u) * 1.2);
+  font:italic 700 calc(var(--scr-u) * 2.3) / calc(var(--scr-u) * 3.2) var(--scr-font);color:#fff}
+#meterBlock.scr-m .meter-scale span:nth-child(n+6){color:var(--scr-blue)}
+#meterBlock.scr-m.tx .meter-scale{opacity:.6}
+#meterBlock.scr-m .meter-bar{height:calc(var(--scr-u) * 2.4);border:0;border-radius:0;
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.08) 0 calc(var(--scr-u) * .55),rgba(0,0,0,0) calc(var(--scr-u) * .55) calc(var(--scr-u) * .85)),#000;
+  box-shadow:0 calc(var(--scr-u) * -.2) 0 #c9ccd2,0 calc(var(--scr-u) * .2) 0 #c9ccd2}
+#meterBlock.scr-m .meter-fill,#meterBlock.scr-m.tx .meter-fill{background:linear-gradient(90deg,#e6e6e6 0 50%,#ff2b1c 50% 100%);background-size:100cqw 100%;
+  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0 calc(var(--scr-u) * .55),rgba(0,0,0,0) calc(var(--scr-u) * .55) calc(var(--scr-u) * .85));
+  mask-image:repeating-linear-gradient(90deg,#000 0 calc(var(--scr-u) * .55),rgba(0,0,0,0) calc(var(--scr-u) * .55) calc(var(--scr-u) * .85))}
+#meterBlock.scr-m .meter-peak{background:#fff}
+#meterBlock.scr-m .meter-tx-scale{height:calc(var(--scr-u) * 3.2);margin-top:calc(var(--scr-u) * .5);margin-bottom:calc(var(--scr-u) * 1.6);
+  font:italic 700 calc(var(--scr-u) * 2.3) / calc(var(--scr-u) * 3.2) var(--scr-font);color:#fff}
+#meterBlock.scr-m.tx .meter-tx-scale{color:#fff}
+#meterBlock.scr-m .meter-sel{grid-area:keys;margin-top:6px}
+#meterBlock.scr-m .meter-step{grid-area:step;margin-top:6px;align-self:start}

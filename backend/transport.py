@@ -195,9 +195,11 @@ class SimTransport(Transport):
         self.dual = bool(profile is not None and getattr(profile, "dual_watch", False))
         sub_freq = profile.bands[1].default if (self.dual and len(profile.bands) > 1) else main_freq
         self.active = "main"
+        # each band: the selected VFO's freq, and `other`, the unselected VFO's (where a split transmits);
+        # `vfo` 0 = VFO A selected, 1 = VFO B (07 00 / 01)
         self.b = {
-            "main": {"freq": main_freq, "mode": 0x01, "filt": 0x01, "data": 0},   # USB
-            "sub":  {"freq": sub_freq, "mode": 0x05, "filt": 0x01, "data": 0},    # FM
+            "main": {"freq": main_freq, "mode": 0x01, "filt": 0x01, "data": 0, "other": main_freq, "vfo": 0},   # USB
+            "sub":  {"freq": sub_freq, "mode": 0x05, "filt": 0x01, "data": 0, "other": sub_freq, "vfo": 0},     # FM
         }
         self.att = 0x00
         self.span = 500_000        # full span Hz (±250k, widest)
@@ -285,6 +287,16 @@ class SimTransport(Transport):
                         queried = "main" if sel == 0x00 else "sub"
                         status = 0x01 if self.active == queried else 0x00
                         self._emit(0x07, 0xD2, bytes([sel, status]))
+                elif s in (0x00, 0x01):                     # select VFO A / B: the other one comes up
+                    if s != act["vfo"]:
+                        act["freq"], act["other"] = act["other"], act["freq"]
+                        act["vfo"] = s
+                    self._ok()
+                elif s == 0xA0:                             # A=B: the unselected VFO takes the selected one's
+                    act["other"] = act["freq"]; self._ok()
+                elif s == 0xB0 and not self.dual:           # exchange VFO A and B: the IC-7300MK2's B0 (the
+                    act["freq"], act["other"] = act["other"], act["freq"]   # IC-9700's swaps MAIN and SUB:
+                    self._ok()                              # not simulated, an OK as before)
                 else:
                     self._ok()
             elif c == 0x11:                                 # attenuator
@@ -373,6 +385,20 @@ class SimTransport(Transport):
                     self.tx = 1 if d[0] == 0x01 else 0; self._ok()
                 else:
                     self._emit(0x1C, 0x00, bytes([1 if (self.tx or self.front_tx) else 0]))
+            elif c == 0x1C and s == 0x03:                   # read the transmit frequency (read only)
+                if d:
+                    self._emit(civ.NG, None)                # "setting the transmit frequency ... is not allowed"
+                else:
+                    m = self.b["main"]                      # the IC-9700 transmits from MAIN only
+                    if self.split:
+                        tx = m["other"]                     # split: the unselected VFO
+                    elif self.duplex == 1:
+                        tx = m["freq"] - self.offset        # DUP-
+                    elif self.duplex == 2:
+                        tx = m["freq"] + self.offset        # DUP+
+                    else:
+                        tx = m["freq"]
+                    self._emit(0x1C, 0x03, civ.freq_to_bcd(tx))
             elif c == 0x1B and s in (0x00, 0x01):           # FM repeater tone / TSQL frequency
                 if d:
                     self._tone_bcd = bytes(d); self._ok()
@@ -602,6 +628,18 @@ class YaesuSimTransport(Transport):
         self.freq_b = self.freq    # VFO-B (FB; A=B, SWAP)
         self.split = "0"           # FT answer: 0 TX on VFO-A, 1 TX on VFO-B (set FT2; / FT3;)
         self.mode = "2"            # USB
+        self.mode_b = "2"          # VFO-B's mode (OI)
+        # The menu numbering it answers in (profile menu_gone): "new" = the FT-991A's DG-ID firmware, as on the
+        # operator's radio (no 088 / 089, the rest from 090 two lower), "old" = the 2016 CAT reference's.
+        self._gone = tuple(sorted(getattr(profile, "menu_gone", ()) or ()))
+        self.menu_layout = "new" if self._gone else "old"
+        # The antenna tuner (AC): "0" out / "1" in line. A tune command answers nothing here unless it is in
+        # tune_cmds (a test sets it): then the sim reports TX2 (the radio transmitting on its own, a number
+        # here) for tune_s seconds, the way a radio tuning would. Nothing is keyed.
+        self.ac = "0"
+        self.tune_cmds = set()
+        self.tune_s = 1.0
+        self._tune_until = 0.0
         self._menu_index = {it.num: it for it in (getattr(profile, "menu", None) or [])}
         self._menu_vals = {}       # num -> wire value field (as written), for EX read-back
         self._levels = {"PC": "025", "AG0": "140", "RG0": "200",   # power(W)/AF/RF: so the
@@ -662,11 +700,21 @@ class YaesuSimTransport(Transport):
             except ValueError:
                 pass
         elif cmd == "AB":                          # VFO-A to VFO-B
-            self.freq_b = self.freq
+            self.freq_b, self.mode_b = self.freq, self.mode
         elif cmd == "BA":                          # VFO-B to VFO-A
-            self.freq = self.freq_b
+            self.freq, self.mode = self.freq_b, self.mode_b
         elif cmd == "SV":                          # swap the VFOs
             self.freq, self.freq_b = self.freq_b, self.freq
+            self.mode, self.mode_b = self.mode_b, self.mode
+        elif cmd == "OI":                          # VFO-B's IF: frequency, clarifier, mode, ...
+            out = f"OI001{self.freq_b:09d}+000000{self.mode_b}0000000;"
+        elif cmd == "AC":
+            out = f"AC00{'2' if time.time() < self._tune_until else self.ac};"
+        elif cmd in ("AC000", "AC001", "AC002"):
+            if cmd in self.tune_cmds:              # a tune the sim was told to start (tests)
+                self._tune_until = time.time() + self.tune_s
+            elif cmd != "AC002":
+                self.ac = cmd[4]
         elif cmd == "FT":
             out = f"FT{self.split};"
         elif cmd in ("FT2", "FT3"):                # FT2 TX on VFO-A, FT3 TX on VFO-B (split)
@@ -683,7 +731,7 @@ class YaesuSimTransport(Transport):
             v = int(70 + 80 * abs(math.sin((time.time() - self._t0) * (0.6 + int(p1) * 0.13))))
             out = f"RM{p1}{min(255, max(0, v)):03d};"
         elif cmd == "TX":
-            out = f"TX{self.tx};"
+            out = f"TX{'2' if time.time() < self._tune_until else self.tx};"
         elif len(cmd) == 3 and cmd.startswith("TX") and cmd[2] in "012":
             self.tx = cmd[2]                       # TX0; unkey / TX1; CAT key / TX2; radio-side key
         elif cmd == "ID":
@@ -705,6 +753,13 @@ class YaesuSimTransport(Transport):
         elif cmd.startswith("EX") and len(cmd) >= 5 and cmd[2:5].isdigit():     # SET menu
             # menu-number width varies (FT-991A NNN=3, FT-891 GGNN=4); match a known item.
             body = cmd[2:]
+            if self._gone and self.menu_layout == "new":        # the radio's numbers -> the table's
+                wn = int(body[:3])
+                if wn >= self._gone[0]:
+                    for g in self._gone:
+                        if g <= wn:
+                            wn += 1
+                body = f"{wn:03d}" + body[3:]
             num = it = None
             for w in (4, 3):
                 if len(body) >= w and body[:w].isdigit() and int(body[:w]) in self._menu_index:
@@ -716,7 +771,10 @@ class YaesuSimTransport(Transport):
                     self._menu_vals[num] = field
                 else:                                  # read -> echo stored value or a default
                     w = getattr(it, "ex_width", 3)
-                    out = f"EX{num:0{w}d}{self._menu_vals.get(num) or self._ex_default(num)};"
+                    wn = num
+                    if self._gone and self.menu_layout == "new" and num >= self._gone[0]:
+                        wn = num - sum(1 for g in self._gone if g < num)   # answered in its own numbers
+                    out = f"EX{wn:0{w}d}{self._menu_vals.get(num) or self._ex_default(num)};"
         if out and self._on_bytes:
             self._on_bytes(out.encode("ascii"))
 

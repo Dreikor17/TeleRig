@@ -297,8 +297,29 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   The line under them then says where it receives. On receive that line says where it will transmit, now
   for split too (VFO‑B is read). SPLIT, with QUICK SPL and TXW, moved from the TX tab to the Radio tab under
   A=B and SWAP, and the TX tab's DUP keys, which did nothing on a Yaesu (its shift is the SHIFT picker in
-  the RX tab), are gone there (the operator, 2026-11-30, on a repeater). An Icom's digits stay as its radio
-  reports them while it transmits.
+  the RX tab), are gone there (the operator, 2026-11-30, on a repeater). The IC‑9700 and IC‑7300MK2 do the
+  same from their own answer (CI‑V `1C 03`, the transmit frequency); the IC‑728 has none.
+- **The FT‑991A's own screen in the VFO tile.** On the FT‑991A the VFO tile is drawn the way the radio's
+  display is (its manual's layout, its colors from the operator's photos): VFO‑A and the clock, the mode
+  box, HI‑SWR, the frequency in the blue band with the 100 Hz and 10 Hz digits small, its icons (ATAS or
+  TUNER in red, ATT, SPLIT, the shift, IPO / AMP1 / AMP2, ENC / DEC / DCS), VFO‑B with its mode while split or
+  the clarifier offset (CLAR), and its meter box: S over the bar, PO or SWR under it at the places the radio
+  prints them. The digits still type a frequency on a click and tune a digit on the wheel; the meter keys
+  and the step keys sit under the screen. Other radios keep TeleRig's VFO for now; theirs follow (the
+  operator, 2026‑11‑30).
+- **The FT‑991A's menu numbers follow its firmware.** Its DG‑ID firmware took 088 / 089 (DIGITAL SQL TYPE and
+  CODE) out of the menu, so every item from 090 up is two lower than in the CAT reference TeleRig's table
+  came from: TUNER SELECT is 141 on the operator's radio, not 143, so TeleRig never saw the ATAS selected.
+  TeleRig now works out which numbering the radio has from its own answer (item 143: one digit or three),
+  sends every item under the radio's own number, holds back every item from 088 up until it knows, and the
+  Setup tab shows the radio's numbers (2026‑11‑30).
+- **TUNE with the ATAS‑120A.** With TUNER SELECT = ATAS, TUNE asks the radio for its ATAS tune: CAT `AC002`,
+  then `AC001`, then `AC002` again, each only when the one before didn't put the radio on air (Yaesu doesn't
+  say which starts an ATAS tune; `AC002` alone didn't on the operator's radio). When none does, TeleRig says
+  so. The screen's ATAS icon blinks while it tunes, and HI‑SWR lights when the SWR passes the radio's 3:1
+  mark while it transmits (the SWR is read whatever meter is picked). Not yet tried on the radio.
+- **TBW on a Yaesu.** The TX tab's TBW keys did nothing on the FT‑991A and FT‑891; they are now the radio's
+  own SSB TX BPF choices (100‑3000 to 400‑2600), and the lit one is the radio's answer.
 
 ### v0.4.0 — the Modem window (CW, RTTY, FT8, SSTV), Spots, Recorder, WSJT-X bridge, Update now
 - **WSJT-X bridge.** WSJT-X, JS8Call, Fldigi or a logger set to "Hamlib NET rigctl" connects to

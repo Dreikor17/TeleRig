@@ -316,7 +316,7 @@ _ROWS = [
     _row("rx_func", _v_rx_func, lock="dyn"),
     _row("agc", _field_int("mode", 1, 3)),
     _row("mnotch_w", _field_int("width", 0, 2)),
-    _row("tbw", _field_int("w", 0, 2)),
+    _row("tbw", _field_int("w", 0, 4)),          # Icom WIDE/MID/NAR 0-2 (radio.py clamps); a Yaesu SSB TX BPF 0-4
     _row("rit", _on),
     _row("rit_freq", _field_int("hz", -9999, 9999), continuous=True),
     _row("split", _on),
