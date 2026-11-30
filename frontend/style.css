@@ -1677,7 +1677,7 @@ body.tr-nogrid .ui-resizable-handle{display:none!important}
 /* the meter: its box (white-edged, inside the screen's black), S and the TX meter's name beside the bar, the
    radio's scales over and under it; white to S9, red past it. The meter keys and step keys stay under it. */
 #meterBlock.scr-m{width:100%;max-width:calc(var(--scr-u) * 100);margin:0 auto;padding:0;border-top:0;
-  grid-template-columns:calc(var(--scr-u) * 8) minmax(0,1fr) auto;
+  grid-template-columns:calc(var(--scr-u) * 12) minmax(0,1fr) auto;   /* the label column holds SWR / COMP inside the box */
   grid-template-areas:"slab scale scale" "slab bar bar" "tlab txs txs" "keys keys step";column-gap:0;row-gap:0}
 #meterBlock.scr-m .scr-mframe{grid-row:1 / 4;grid-column:1 / -1;position:relative;background:#000;
   border-radius:0 0 calc(var(--scr-u) * 1.4) calc(var(--scr-u) * 1.4);min-height:calc(var(--scr-u) * 11.5)}
@@ -1686,7 +1686,8 @@ body.tr-nogrid .ui-resizable-handle{display:none!important}
 #meterBlock.scr-m .scr-mlab{position:relative;z-index:1;justify-self:end;padding-right:calc(var(--scr-u) * 1.2);
   font:italic 900 calc(var(--scr-u) * 3.4) / 1 var(--scr-font);color:#fff}
 #meterBlock.scr-m .scr-mlab-s{grid-area:slab;align-self:center;margin-top:calc(var(--scr-u) * 1.2);font-size:calc(var(--scr-u) * 3.8)}
-#meterBlock.scr-m .scr-mlab-tx{grid-area:tlab;align-self:start;margin-top:calc(var(--scr-u) * .1)}
+#meterBlock.scr-m .scr-mlab-tx{grid-area:tlab;align-self:start;margin-top:calc(var(--scr-u) * .1);font-size:calc(var(--scr-u) * 3)}
+#meterBlock.scr-m .scr-mlab-tx.long{font-size:calc(var(--scr-u) * 2.4)}   /* COMP: four wide letters (screens.js) */
 #meterBlock.scr-m .meter-scale,#meterBlock.scr-m .meter-track,#meterBlock.scr-m .meter-tx-scale{position:relative;z-index:1;margin-right:calc(var(--scr-u) * 3.4)}
 #meterBlock.scr-m .meter-scale{height:calc(var(--scr-u) * 3.2);margin-top:calc(var(--scr-u) * 1.2);
   font:italic 700 calc(var(--scr-u) * 2.3) / calc(var(--scr-u) * 3.2) var(--scr-font);color:#fff}

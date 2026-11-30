@@ -145,9 +145,7 @@ class YaesuRadio:
         self.state["menu_layout"] = self._menu_layout or ""
         self._menu_resend = False
         self.state["mode_b"] = ""     # VFO-B's mode (OI): not known until its answer
-        self.state["tuning"] = False  # an antenna-tuner / ATAS tune under way (_watch_tune)
-        self.state["atas_refused"] = 0   # counts the ATAS tunes the radio didn't start (the page says so)
-        self.state["atas_cmd"] = ""   # the CAT command(s) an ATAS tune started with
+        self.state["tuning"] = False  # an antenna-tuner tune under way (_watch_tune)
         self.state["hi_swr"] = False  # the SWR went past the radio's 3:1 mark this transmission (HI-SWR)
         self.state["swr_raw"] = 0
         self._tune_cancel.set()
@@ -1041,41 +1039,35 @@ class YaesuRadio:
         self._send("AC001;" if on else "AC000;")
         self._emit_state()
 
-    # The CAT commands an ATAS tune is asked for with, in turn, each only when the one before hasn't started
-    # it within _TUNE_START_S. Yaesu doesn't say which one starts an ATAS-120A tune on the FT-991A: AC002
-    # ("tuning start") didn't on the operator's radio (2026-11-30: TeleRig on air, the radio silent); on the
-    # radio, a SHORT press of TUNE starts an ATAS tune, the press AC001 stands for with the internal tuner.
-    # state atas_cmd says which one started it, so the list can be cut down to that one.
-    _ATAS_TRIES = ("AC002;", "AC001;", "AC002;")
-    _TUNE_START_S = 3.0          # how long a tune command has to show the radio transmitting
+    _TUNE_START_S = 3.0          # how long the tune command has to show the radio transmitting
     _TUNE_MAX_S = 60.0           # how long a tune is watched at most (the radio ends it itself)
 
     def tune_atu(self) -> None:
         """Start an antenna-tuner cycle. Operator-triggered — the radio keys a brief carrier to tune
         (the same TX boundary as PTT). The radio self-limits the cycle, and the hardware TX time-out set on
-        connect is the backstop if it ever sticks. With TUNER SELECT = ATAS (tuner_select 3) it is the
-        ATAS-120A's tune (the radio steps the antenna until the SWR is low): _ATAS_TRIES, one after another
-        until the radio transmits; when none starts it, state atas_refused counts up and the page says so.
-        Otherwise the internal tuner: AC002, which also puts it in line. Either way state tuning is True
-        until the radio is back on receive (_watch_tune). Nothing is sent while the radio is transmitting."""
+        connect is the backstop if it ever sticks. The internal tuner: AC002, which also puts it in line;
+        state tuning is True until the radio is back on receive (_watch_tune). With TUNER SELECT = ATAS (tuner_select 3) nothing is sent
+        where no CAT command starts the ATAS's tune (profile atas_cat_tune: the FT-991A ignored AC002 and
+        AC001): the radio's own TUNE key does it, or the operator by hand (atas_step). Nothing is sent while
+        the radio is transmitting."""
         if not self.state.get("connected") or self.state.get("ptt"):
             return
         if self._tune_thread and self._tune_thread.is_alive():
             return                                    # one tune at a time
         atas = self.state.get("tuner_select") == 3
+        if atas and not getattr(self.profile, "atas_cat_tune", False):
+            return
         if not atas:
             self.state["tuner"] = 1
         self._tune_cancel = threading.Event()
         self.state["tuning"] = True
-        self.state["atas_cmd"] = ""
         self._emit_state()
-        tries = self._ATAS_TRIES if atas else ("AC002;",)
-        self._tune_thread = threading.Thread(target=self._watch_tune, args=(tries, atas, self._tune_cancel),
+        self._tune_thread = threading.Thread(target=self._watch_tune, args=(("AC002;",), self._tune_cancel),
                                              daemon=True, name="yaesu-tune")
         self._tune_thread.start()
 
     def tune_stop(self) -> None:
-        """STOP (the TX arbiter, txarb): no further tune command is sent. Nothing is sent to the radio: its own
+        """STOP (the TX arbiter, txarb): the tune isn't watched further. Nothing is sent to the radio: its own
         tune ends on its own (or with its TUNE key)."""
         self._tune_cancel.set()
 
@@ -1084,14 +1076,12 @@ class YaesuRadio:
         reading: what a Yaesu's RM answers on receive isn't documented.)"""
         return bool(self.state.get("ptt")) or self._ac_tuning
 
-    def _watch_tune(self, tries, atas: bool, cancel: threading.Event) -> None:
-        sent = []
+    def _watch_tune(self, tries, cancel: threading.Event) -> None:
         started = False
         for cmd in tries:
             if cancel.is_set() or self._tp is None or self._tune_started():
                 break
             self._send(cmd)
-            sent.append(cmd.rstrip(";"))
             end = time.monotonic() + self._TUNE_START_S
             while time.monotonic() < end and not cancel.is_set() and self._tp is not None:
                 cancel.wait(0.3)
@@ -1102,8 +1092,6 @@ class YaesuRadio:
             if started:
                 break
         if started:
-            if atas:
-                self.state["atas_cmd"] = " ".join(sent)
             self._emit_state()
             end = time.monotonic() + self._TUNE_MAX_S
             quiet = 0
@@ -1113,8 +1101,6 @@ class YaesuRadio:
                 quiet = 0 if self._tune_started() else quiet + 1
                 if quiet >= 3:                         # about 1 s on receive: the tune is over
                     break
-        elif atas and sent and not cancel.is_set() and self._tp is not None:
-            self.state["atas_refused"] = int(self.state.get("atas_refused") or 0) + 1
         self.state["tuning"] = False
         self._emit_state()
 

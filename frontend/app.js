@@ -348,6 +348,7 @@
     not_connected: "Connect a radio first.",
     connecting: "The radio is switching — try again in a moment.",
     unsupported: "This radio doesn't support that.",
+    atas_tune: "TeleRig can't start the ATAS's tune on this radio: press TUNE on the radio, or tune it by hand with PTT and the ATAS keys.",
     critical_admin: "Only an admin can change this setting.",
     rate_limited: "Too many commands — slow down a little.",
     not_owner: "Key PTT first — this works only while you transmit.",
@@ -437,7 +438,7 @@
     // the radio's own screen (screens.js): its name beside the bar, its own printed scale under it
     const scr = window.RadioScreen && RadioScreen.active() ? RadioScreen.txScale(key) : null;
     if (scr) {
-      if ($("scrTxLab")) $("scrTxLab").textContent = scr.label;
+      if ($("scrTxLab")) { $("scrTxLab").textContent = scr.label; $("scrTxLab").classList.toggle("long", scr.label.length > 3); }
       (scr.marks || []).forEach(([t, pct], i, a) => {
         const sp = document.createElement("span");
         sp.textContent = t;
@@ -673,19 +674,18 @@
       scope.drawOverlay();
     }
     if (window.RadioScreen) RadioScreen.render(s, currentRadio);   // the radio's own screen: its icons, VFO-B, HI-SWR
-    noteAtas(s);
+    { const tb = $("tuneBtn"); if (tb) tb.classList.toggle("dim", atasNoCatTune()); }
     layoutSummaries();
   }
-  // An ATAS tune the radio didn't start (yaesu.py tune_atu: none of its CAT tune commands put it on air): say so,
-  // once a press. state.atas_refused counts them; the first frame of a connection only sets the count.
-  let atasRefusedSeen = null;
-  function noteAtas(s) {
-    const n = s.connected ? (+s.atas_refused || 0) : null;
-    if (atasRefusedSeen !== null && n !== null && n > atasRefusedSeen) {
-      TR.toast("The radio didn't start an ATAS tune from TeleRig (it was sent AC002, AC001, AC002). " +
-               "Press TUNE on the radio, or tune it by hand: key PTT and step the ATAS with \u25b2 \u25bc.", "warn", { force: true });
-    }
-    atasRefusedSeen = n;
+  // TUNE with the ATAS selected on a radio whose CAT can't start the ATAS's own tune (profile atas_cat_tune: the
+  // FT-991A ignored AC002 and AC001, the operator, 2026-11-30): TUNE sends nothing (nothing is keyed) and says what
+  // does tune it. The server refuses it too (policy.py, reason atas_tune).
+  const ATAS_TUNE_MSG = "The FT-991A tunes the ATAS only from its own TUNE key: TeleRig can't start that tune. " +
+    "Press TUNE on the radio, or tune it by hand: in FM or AM at low power, key PTT and step the antenna with " +
+    "the ATAS \u25b2 \u25bc keys beside PTT until the SWR is lowest.";
+  function atasNoCatTune() {
+    return !!state.connected && state.tuner_select === 3 && !!currentRadio &&
+      currentRadio.protocol === "yaesu" && !currentRadio.atas_cat_tune;
   }
 
   const BAND_LABEL = { "144": "2 m", "430": "70 cm", "1200": "23 cm" };
@@ -1054,7 +1054,10 @@
         send({ action: fn, on });
       }
     }
-    else if (act === "tune_atu") send({ action: "tune_atu" });
+    else if (act === "tune_atu") {
+      if (atasNoCatTune()) TR.toast(ATAS_TUNE_MSG, "info", { force: true });   // nothing the radio would take
+      else send({ action: "tune_atu" });
+    }
     else if (act === "width_d") stepWidth(+b.dataset.d);
     else if (act === "scan") send({ action: "scan", dir: +b.dataset.dir });
     else if (act === "zero_in") send({ action: "zero_in" });

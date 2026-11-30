@@ -235,11 +235,12 @@ this list whenever a radio turns up something new.
   read or written before that (`backend/menu_numbering_test.py`). On a new radio, compare the CAT
   reference's menu list with the newest operating manual's, and ask the operator for a number or two off
   the radio itself.
-- **Which CAT command starts an ATAS tune isn't documented.** `AC002` ("tuning start") is for the internal
-  tuner; with TUNER SELECT = ATAS it didn't start a tune on the operator's FT‑991A (TeleRig on air, the
-  radio silent, 2026‑11‑30), and on the radio a short press of TUNE is what starts one. `yaesu.py`
-  `_ATAS_TRIES` sends `AC002`, `AC001`, `AC002`, each only after the one before didn't put the radio on air
-  in 3 s, and says which one did (`state.atas_cmd`): cut the list to that one once it is known.
+- **No CAT command starts the FT‑991A's ATAS tune.** `AC002` ("tuning start") is for its internal tuner; with
+  TUNER SELECT = ATAS the operator's FT‑991A ignored `AC002`, `AC001` and `AC002` again, 3 s apart (TeleRig on
+  air, the radio silent, 2026‑11‑30), and its CAT list has no other tune command: only its own TUNE key starts
+  an ATAS tune. Profile `atas_cat_tune` False: TUNE sends nothing with the ATAS selected, the page says what
+  does tune it, and `policy.py` refuses it (`atas_tune`). On a new radio with an ATAS, try its tune command
+  with the operator before letting TUNE send it.
 - **HI‑SWR is the radio's, not a CAT flag.** No CAT read says HI‑SWR; TeleRig lights it when the SWR reading
   (`RM6`, read while transmitting whatever meter is picked) reaches the radio's own 3:1 mark (profile
   `hi_swr_raw`: on the FT‑991A's screen the 3.0 sits under S9, about raw 121). Check it against a known load

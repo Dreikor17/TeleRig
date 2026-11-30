@@ -15,10 +15,9 @@ TUNER SELECT is its 141, not 143 (the operator's radio, 2026-11-30). So TeleRig 
   4. HI-SWR: while transmitting the SWR is read whatever the meter shows; one at the radio's 3:1 mark
      (profile hi_swr_raw) lights it; it stays lit after the transmission until the next one or another
      frequency;
-  5. the ATAS tune (TUNER SELECT = ATAS): AC002, then AC001, then AC002 again, each only when the one before
-     didn't start the radio transmitting; atas_cmd says which did; none did -> atas_refused counts up;
-     STOP (tune_stop) sends no further command; nothing is sent while the radio transmits; the internal
-     tuner: AC002 once; tuning is True until the radio is back on receive.
+  5. TUNE: with TUNER SELECT = ATAS nothing is sent (the FT-991A ignored AC002, AC001 and AC002 again: the
+     operator, 2026-11-30; profile atas_cat_tune False); the internal tuner: AC002 once, tuning True until the
+     radio is back on receive; STOP stops watching; nothing is sent while the radio transmits.
 
 Only the built-in simulator is ever connected, in this process; no serial port, socket, sound card or file is
 touched. Nothing is keyed: no TX1; is ever written. The tune commands go to the in-process simulator, which
@@ -240,7 +239,7 @@ try:
 finally:
     r.disconnect()
 
-# -- 5. the ATAS tune -------------------------------------------------------------------------------------------
+# -- 5. TUNE --------------------------------------------------------------------------------------------------
 def tune_radio(tuner_select="3", tune_cmds=(), tune_s=1.0):
     r = YaesuRadio(FT991A)
     r._TUNE_START_S = 0.8                             # quicker than the radio's 3 s, for the test
@@ -254,50 +253,17 @@ def tune_radio(tuner_select="3", tune_cmds=(), tune_s=1.0):
 
 
 def tunes(sim, n=0):
-    return [c for c in sim.sent[n:] if c in ("AC000;", "AC001;", "AC002;")]
+    return [c for c in sim.sent[n:] if c.startswith("AC00")]
 
 
-r, sim = tune_radio(tune_cmds={"AC001"})
+C("FT-991A: no CAT command starts its ATAS tune (atas_cat_tune)", FT991A.atas_cat_tune, False)
+r, sim = tune_radio(tune_cmds={"AC001", "AC002"})
 try:
     n = len(sim.sent)
     r.tune_atu()
-    C("ATAS: tuning at once", r.state["tuning"], True)
-    C("... AC002 first", wait(lambda: tunes(sim, n)[:1] == ["AC002;"]), True)
-    C("... it didn't start the radio: AC001 next", wait(lambda: tunes(sim, n)[:2] == ["AC002;", "AC001;"]), True)
-    C("... the radio transmits (the sim's TX2): atas_cmd says which command started it",
-      wait(lambda: r.state.get("atas_cmd") == "AC002 AC001"), True)
-    C("... no further tune command once it tunes", wait(lambda: not r.state["tuning"], 5.0) and tunes(sim, n), ["AC002;", "AC001;"])
-    C("... back on receive: tuning False, not refused", (r.state["tuning"], r.state["atas_refused"]), (False, 0))
-    C("... the internal tuner wasn't switched", r.state.get("tuner"), 0)
-finally:
-    r.disconnect()
-
-r, sim = tune_radio(tune_cmds={"AC002"})
-try:
-    n = len(sim.sent)
-    r.tune_atu()
-    C("ATAS, a radio that takes AC002: one command", wait(lambda: r.state.get("atas_cmd") == "AC002") and wait(lambda: not r.state["tuning"], 5.0) and tunes(sim, n), ["AC002;"])
-finally:
-    r.disconnect()
-
-r, sim = tune_radio()
-try:
-    n = len(sim.sent)
-    r.tune_atu()
-    C("ATAS, a radio that takes none: AC002, AC001, AC002", wait(lambda: not r.state["tuning"], 6.0) and tunes(sim, n), ["AC002;", "AC001;", "AC002;"])
-    C("... atas_refused counts up (the page says so), atas_cmd empty", (r.state["atas_refused"], r.state["atas_cmd"]), (1, ""))
-    n = len(sim.sent)
-    r.tune_atu()
-    r.tune_stop()
-    C("STOP: no further tune command after the first", (wait(lambda: not r.state["tuning"], 3.0), tunes(sim, n)), (True, ["AC002;"]))
-    C("... a stopped tune isn't counted as refused", r.state["atas_refused"], 1)
-    sim.tx = "2"
-    wait(lambda: r.state.get("ptt"))
-    n = len(sim.sent)
-    r.tune_atu()
-    time.sleep(0.3)
-    C("while the radio transmits: nothing sent, no tune", (tunes(sim, n), r.state["tuning"]), ([], False))
-    sim.tx = "0"
+    time.sleep(0.5)
+    C("ATAS selected: TUNE sends nothing (the radio ignored AC002 and AC001), no tune shown",
+      (tunes(sim, n), r.state["tuning"], r.state.get("tuner")), ([], False, 0))
     C("nothing was keyed", keyed(sim.sent), [])
 finally:
     r.disconnect()
@@ -308,7 +274,24 @@ try:
     r.tune_atu()
     C("the internal tuner: AC002 once, in line", (tunes(sim, n)[:1], r.state["tuner"]), (["AC002;"], 1))
     C("... tuning until the radio is back on receive", wait(lambda: r.state.get("ptt")) and r.state["tuning"], True)
-    C("... then done", wait(lambda: not r.state["tuning"], 5.0) and tunes(sim, n), ["AC002;"])
+    C("... then done, one command", wait(lambda: not r.state["tuning"], 5.0) and tunes(sim, n), ["AC002;"])
+    sim.tx = "2"
+    wait(lambda: r.state.get("ptt"))
+    n = len(sim.sent)
+    r.tune_atu()
+    time.sleep(0.3)
+    C("... while the radio transmits: nothing sent", tunes(sim, n), [])
+    sim.tx = "0"
+    C("nothing was keyed", keyed(sim.sent), [])
+finally:
+    r.disconnect()
+
+r, sim = tune_radio(tuner_select="1")
+try:
+    n = len(sim.sent)
+    r.tune_atu()
+    r.tune_stop()
+    C("STOP: no longer watched, AC002 the only command", (wait(lambda: not r.state["tuning"], 3.0), tunes(sim, n)), (True, ["AC002;"]))
 finally:
     r.disconnect()
 

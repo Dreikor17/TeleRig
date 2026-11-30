@@ -180,6 +180,12 @@ class RadioProfile:
     # When the radio reports ATAS selected, the UI shows manual antenna up/down controls
     # (mic UP/DN emulation) next to PTT. See docs/ADDING-A-RADIO.md.
     atas_read: str = ""
+    # A CAT command starts the ATAS's own tune (the radio steps the antenna to a low SWR). False on the FT-991A:
+    # with TUNER SELECT = ATAS it ignored AC002, AC001 and AC002 again, one after another (the operator, 2026-11-30:
+    # TeleRig on air, the radio silent, "didn't start" after the three); its CAT list has no other tune command.
+    # Then TUNE sends nothing there and the page says to press TUNE on the radio, or to tune it by hand (PTT and
+    # the ATAS up / down keys). True would let TUNE send AC002 for it. See docs/ADDING-A-RADIO.md.
+    atas_cat_tune: bool = False
     # CW on the AUDIO scope (radios with no scope): in CW the radio shows the frequency it hears at
     # its CW pitch (the "zero beat"), so the audio spectrum is offset by that pitch to read real
     # frequencies, and the dial is drawn as the tuned marker. See docs/ADDING-A-RADIO.md.
@@ -344,6 +350,7 @@ class RadioProfile:
             "tbw_menu": self.tbw_menu,
             "tbw_options": next((list(m.options) for m in self.menu if m.num == self.tbw_menu), []),
             "hi_swr_raw": self.hi_swr_raw,
+            "atas_cat_tune": self.atas_cat_tune,
             "screen": self.screen,
             "transports": asdict(self.transports) if self.transports else None,
             "capabilities": asdict(self.capabilities) if self.capabilities else None,

@@ -18,6 +18,10 @@
  *      on every radio with split (QUICK SPL and TXW with it on a Yaesu), none without; a click sends split
  *      on, and off again once the radio says it is on; the TX tab's DUP keys only where the radio has them
  *      over CAT (an Icom: its group "RIT · DUP"; a Yaesu, whose shift is the FM panel's SHIFT: "RIT")
+ *  C6. TUNE with the ATAS selected (TUNER SELECT = ATAS, tuner_select 3) on a Yaesu whose CAT can't start the
+ *      ATAS's tune (atas_cat_tune false: the FT-991A ignored AC002 and AC001, the operator, 2026-11-30): the
+ *      click sends nothing (nothing keyed) and a note says to press TUNE on the radio or tune by hand; the key
+ *      dimmed; with the internal tuner selected the click sends tune_atu as before
  */
 "use strict";
 const { makeEnv } = require("./fakedom");
@@ -60,7 +64,8 @@ async function page() {
   for (const id of ["widthRow", "contourRow", "apfRow"]) e.el("div", { class: "row", id }, shape);
   e.el("div", { class: "grp", id: "cwGrp" });
   e.el("div", { class: "row", id: "opsRow" });
-  e.el("div", { class: "row", id: "tunerRow" });
+  e.tunerRow = e.el("div", { class: "row", id: "tunerRow" });
+  e.tuneBtn = e.el("button", { class: "key", "data-act": "tune_atu", id: "tuneBtn", "data-tx": "" }, e.tunerRow);
   // the VFO group's split row (SPLIT, QUICK SPL, TXW) and the TX tab's RIT group with its DUP row (index.html)
   const vfo = e.el("div", { class: "grp" });
   e.splitRow = e.el("div", { class: "row", id: "splitRow" }, vfo);
@@ -172,6 +177,24 @@ async function page() {
     eq(look(), [true, true, false, false, true, "RIT · DUP"], "C5 an Icom: SPLIT (no QUICK SPL / TXW); its DUP keys: \"RIT · DUP\"");
     await e.state({ radio: "old" });
     eq([e.shown(e.splitRow), e.shown(e.$("dupRow"))], [false, false], "C5 a radio without split or duplex: neither");
+  }
+  // C6: TUNE with the ATAS selected
+  {
+    const e = await page();
+    const toasts = () => e.$("toasts").childNodes.map((t) => t.textContent).join(" | ");
+    await e.state({ radio: "yaesu", tuner_select: 3 });
+    e.click(e.tuneBtn);
+    for (let i = 0; i < 4; i++) await e.flush();
+    const sent = e.sent("tune_atu").length + e.sent("tx_claim").length;
+    eq(sent, 0, "C6 the ATAS selected on a Yaesu: TUNE sends nothing (no tune_atu, no claim)");
+    check(/tunes the ATAS only from its own TUNE key/.test(toasts()) && /by hand/.test(toasts()),
+          "C6 ... and says to press TUNE on the radio, or tune by hand: " + toasts());
+    check(e.tuneBtn.classList.contains("dim"), "C6 ... the key dimmed");
+    await e.state({ radio: "yaesu", tuner_select: 1 });
+    check(!e.tuneBtn.classList.contains("dim"), "C6 the internal tuner selected: not dimmed");
+    e.click(e.tuneBtn);
+    for (let i = 0; i < 4; i++) await e.flush();
+    check(e.sent("tune_atu").length + e.sent("tx_claim").length > 0, "C6 ... and TUNE goes to the server as before");
   }
   console.log(failures ? `${failures} of ${checks} checks FAILED` : `ALL PASS (${checks} checks)`);
   process.exit(failures ? 1 : 0);

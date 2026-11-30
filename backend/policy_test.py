@@ -190,6 +190,10 @@ C("K: connect transition -> denied connecting", ev(OP, {"action": "ptt", "tx": T
 C("K: IC-728 has no ptt -> unsupported", ev(OP, {"action": "ptt", "tx": True}, ctx(radio=FakeRadio("ic728"))).reason, "unsupported")
 C("K: IC-9700 has no tuner -> tune_atu unsupported", ev(OP, {"action": "tune_atu"}).reason, "unsupported")
 C("K: FT-991A tune_atu -> claim tune", ev(OP, {"action": "tune_atu"}, ctx(radio=FakeRadio("ft991a"))).extra.get("claim"), "tune")
+C("K: FT-991A tune_atu with the ATAS selected (no CAT command tunes it) -> denied atas_tune",
+  ev(OP, {"action": "tune_atu"}, ctx(radio=FakeRadio("ft991a", tuner_select=3))).reason, "atas_tune")
+C("K: ... with the internal tuner selected -> claim tune",
+  ev(OP, {"action": "tune_atu"}, ctx(radio=FakeRadio("ft991a", tuner_select=1))).extra.get("claim"), "tune")
 C("K: VOX on a Yaesu -> unsupported", ev(OP, {"action": "rx_func", "name": "vox", "on": True}, ctx(radio=FakeRadio("ft991a"))).reason, "unsupported")
 C("K: VOX on an Icom -> claim vox", ev(OP, {"action": "rx_func", "name": "vox", "on": True}).extra.get("claim"), "vox")
 cwr = FakeRadio(mode_name="CW")
