@@ -236,9 +236,11 @@ this list whenever a radio turns up something new.
   reference's menu list with the newest operating manual's, and ask the operator for a number or two off
   the radio itself.
 - **No CAT command starts the FT‑991A's ATAS tune.** `AC002` ("tuning start") is for its internal tuner; with
-  TUNER SELECT = ATAS the operator's FT‑991A ignored `AC002`, `AC001` and `AC002` again, 3 s apart (TeleRig on
-  air, the radio silent, 2026‑11‑30), and its CAT list has no other tune command: only its own TUNE key starts
-  an ATAS tune. Profile `atas_cat_tune` False: TUNE sends nothing with the ATAS selected, the page says what
+  TUNER SELECT = ATAS the operator's FT‑991A refuses the whole AC command: it answers `?;` to `AC000`, `AC001`
+  and `AC002`, and to every other value from `AC003` to `AC999` (the operator's sweep from a serial terminal,
+  nothing else on the port, 2026‑11‑30); `AC;` still reads `AC000`. With TUNER
+  SELECT = INTERNAL it takes `AC001`. Its CAT list has no other tune command: only its own TUNE key starts an
+  ATAS tune. Profile `atas_cat_tune` False: TUNE sends nothing with the ATAS selected, the page says what
   does tune it, and `policy.py` refuses it (`atas_tune`). On a new radio with an ATAS, try its tune command
   with the operator before letting TUNE send it.
 - **HI‑SWR is the radio's, not a CAT flag.** No CAT read says HI‑SWR; TeleRig lights it when the SWR reading

@@ -314,8 +314,9 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   sends every item under the radio's own number, holds back every item from 088 up until it knows, and the
   Setup tab shows the radio's numbers (2026‑11‑30).
 - **TUNE with the ATAS‑120A.** The FT‑991A starts its ATAS tune only from its own TUNE key: with TUNER SELECT
-  = ATAS it ignored every CAT tune command (`AC002`, `AC001`, `AC002` again: tried on the operator's radio,
-  2026‑11‑30), and its CAT list has no other. So TUNE sends nothing there and says to press TUNE on the radio,
+  = ATAS it answers `?;` (refused) to every AC value, `AC000` to `AC999`, the documented `AC002` "tuning
+  start" included (the operator's sweep from a serial terminal, 2026‑11‑30), and its CAT list has no other
+  tune command. So TUNE sends nothing there and says to press TUNE on the radio,
   or to tune by hand: in FM or AM at low power, key PTT and step the antenna with the ATAS ▲ ▼ keys beside PTT
   while watching the SWR; the server refuses it too. HI‑SWR lights when the SWR passes the radio's 3:1 mark
   while it transmits (the SWR is read whatever meter is picked).
