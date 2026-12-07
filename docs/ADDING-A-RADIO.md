@@ -260,6 +260,16 @@ this list whenever a radio turns up something new.
   `atas_wait`). `ready()` needs `enabled` and every measured value (`retract_s`, `extend_s`, `press_s`,
   `up_lengthens`, `swr_good_raw`), so a profile without them behaves as before. Tested on the simulator's ATAS
   model only (`backend/atas_auto_test.py`); every on‑air test is the operator's.
+- **A menu's choice numbers: check them against the radio's own screen.** The FT‑991A table had 072 DATA
+  PORT SELECT and 077 FM PKT PORT SELECT as a reserved 0, 1 DATA, 2 USB; the radio is 0 DATA, 1 USB. Its menu
+  showed USB while TeleRig labelled it DATA, and TeleRig's USB (2) was not taken: the Settings tab said "The
+  radio kept DATA" (2026‑12‑07). For every enum item the manual leaves unclear, set it on the radio's front
+  panel and see what TeleRig reads back.
+- **Silent transmit audio: look at the host PC's Windows volume first.** On a fresh Windows install the
+  radio PC's volume mixer had everything turned down: the radio keyed, the web UI's mic bar moved (it only
+  shows the browser's mic), and the carrier went out with no voice (2026‑12‑07). Before chasing menus, key,
+  talk and watch the radio's USB CODEC playback bar (Sound → More sound settings → Playback) and the volume
+  mixer. A Yaesu also needs its mode's MIC SELECT = REAR and PORT SELECT = USB (FT‑991A FM: 074 + 077).
 - **HI‑SWR is the radio's, not a CAT flag.** No CAT read says HI‑SWR; TeleRig lights it when the SWR reading
   (`RM6`, read while transmitting whatever meter is picked) reaches the radio's own 3:1 mark (profile
   `hi_swr_raw`: on the FT‑991A's screen the 3.0 sits under S9, about raw 121). Check it against a known load

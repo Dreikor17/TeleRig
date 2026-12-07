@@ -14,9 +14,10 @@ are two lower (143 TUNER SELECT is its 141), and it adds 153 WIRES DG-ID (not in
 the radio's own numbers on the wire (profile menu_probe / menu_gone); this table keeps the older ones.
 112 SSB TX BPF's first choice is 100-3000 as that radio's menu table says (the 2016 reference: 50-3000).
 
-A few items the manual numbers with index gaps (028, 072, 077) or that the source text
-rendered ambiguously (102, 103) carry a placeholder/`note`; verify those on the radio
-(read→echo) before trusting the index — see docs/ADDING-A-RADIO.md.
+A few items the manual numbers with index gaps (028) or that the source text rendered ambiguously
+(102, 103) carry a placeholder/`note`; verify those on the radio (read→echo) before trusting the index —
+see docs/ADDING-A-RADIO.md. 072 DATA PORT SELECT and 077 FM PKT PORT SELECT are 0 DATA / 1 USB: the
+operator's radio showed USB on its own menu while it answered 1 (2026-12-07); the table had a reserved 0.
 """
 from ..profiles import MenuItem
 
@@ -152,13 +153,13 @@ FT991A_MENU = [
     _slope(69, "DATA HCUT SLOPE", "DATA"),
     MenuItem(70, "DATA IN SELECT", "DATA", kind="enum", digits=1, options=_MIC_SEL),
     MenuItem(71, "DATA PTT SELECT", "DATA", kind="enum", digits=1, options=_PTT_SEL, critical=True, tx_route=True),
-    MenuItem(72, "DATA PORT SELECT", "DATA", kind="enum", digits=1, options=["(reserved)", "DATA", "USB"], critical=True, note="index 0 reserved"),
+    MenuItem(72, "DATA PORT SELECT", "DATA", kind="enum", digits=1, options=["DATA", "USB"], critical=True),
     _level(73, "DATA OUT LEVEL", "DATA"),
     # --- FM mode ---
     MenuItem(74, "FM MIC SELECT", "FM", kind="enum", digits=1, options=_MIC_SEL),
     _level(75, "FM OUT LEVEL", "FM"),
     MenuItem(76, "FM PKT PTT SELECT", "FM", kind="enum", digits=1, options=_PTT_SEL, critical=True, tx_route=True),
-    MenuItem(77, "FM PKT PORT SELECT", "FM", kind="enum", digits=1, options=["(reserved)", "DATA", "USB"], critical=True, note="index 0 reserved"),
+    MenuItem(77, "FM PKT PORT SELECT", "FM", kind="enum", digits=1, options=["DATA", "USB"], critical=True),
     _level(78, "FM PKT TX GAIN", "FM"),
     MenuItem(79, "FM PKT MODE", "FM", kind="enum", digits=1, options=["1200", "9600"]),
     # --- Repeater / ARS ---

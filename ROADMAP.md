@@ -12,6 +12,8 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   "Saved on the radio" once the radio's read-back holds the new value, "The radio kept …" (the control
   goes back to it) or "No answer from the radio, not confirmed". The Yaesu simulator no longer reads a
   3-digit write such as EX0063 (menu 006 = 3) as a read of menu 063.
+- **FT-991A 072 DATA PORT SELECT and 077 FM PKT PORT SELECT** read and write the radio's own choices
+  (0 DATA, 1 USB); TeleRig labelled the radio's USB as DATA and could not set USB.
 - **The VFO, laid out like an Icom main screen** (picked from the VFO examples, look A). Each band: a top
   line (TX/RX, the mode with -D, the filter and, on an Icom, its width, the VFO and the band), the digits
   with the ones under the kHz small, the offsets beside them (RIT with its kHz, split, the repeater shift
