@@ -70,6 +70,40 @@ class Transports:
 
 
 @dataclass
+class AtasAuto:
+    """TeleRig's own ATAS tune, for a radio whose CAT can't start the radio's (atas_cat_tune False): on the
+    operator's TUNE press TeleRig keys a low-power carrier, drives the antenna with the mic UP / DWN emulation
+    (UP; / DN;, which move it only while the radio transmits), watches the SWR (RM6) and stops at the dip, the
+    way the radio's own tune does. The position is kept as time from the bottom, like the radio: unknown
+    (after connect, a hand step or a TX TeleRig didn't key) it drives all the way in first. See
+    docs/ADDING-A-RADIO.md.
+
+    OFF until measured on the operator's radio: ready() needs `enabled` AND every measured value below. Until
+    then TUNE with the ATAS sends nothing, as before."""
+    enabled: bool = False          # the operator's go-ahead, after the measurements are in
+    retract_s: float = 0.0         # all the way out -> all the way in (the radio's homing, timed)
+    extend_s: float = 0.0          # all the way in -> all the way out
+    press_s: float = 0.0           # resend UP; / DN; this often to keep the motor running smoothly
+    up_lengthens: Optional[bool] = None   # UP; makes the antenna longer (a lower resonance)
+    swr_good_raw: int = 0          # the RM6 reading at 2.0:1 (a tune ends under it)
+    power: int = 5                 # PC value while tuning (watts: the FT-991A's lowest is 5)
+    mode: str = "4"                # MD0 mode code while tuning: 4 = FM (a steady carrier)
+    home_margin: float = 1.15      # homing runs retract_s times this (it can't see the bottom)
+    hysteresis_raw: int = 6        # an SWR this much above the best so far: past the dip
+    max_tx_s: float = 110.0        # never transmit longer than this in one tune (inside PTT_TIMEOUT)
+    cooldown_s: float = 60.0       # between two tunes (the motor)
+
+    def ready(self) -> bool:
+        return bool(self.enabled and self.retract_s > 0 and self.extend_s > 0 and self.press_s > 0
+                    and self.up_lengthens is not None and self.swr_good_raw > 0 and self.power >= 5)
+
+    def tx_budget(self, homing: bool) -> float:
+        """The most one tune transmits: homing (when the position is unknown) + one sweep each way."""
+        t = (self.retract_s * self.home_margin if homing else 0.0) + self.extend_s + self.retract_s + 4.0
+        return min(self.max_tx_s, t)
+
+
+@dataclass
 class Capabilities:
     """What the radio supports — drives which controls the adaptive UI renders."""
     preamp: bool = True
@@ -187,6 +221,8 @@ class RadioProfile:
     # Then TUNE sends nothing there and the page says to press TUNE on the radio, or to tune it by hand (PTT and
     # the ATAS up / down keys). True would let TUNE send AC002 for it. See docs/ADDING-A-RADIO.md.
     atas_cat_tune: bool = False
+    # TeleRig's own ATAS tune (AtasAuto above), for a radio with atas_cat_tune False: off until measured.
+    atas_auto: AtasAuto = field(default_factory=AtasAuto)
     # CW on the AUDIO scope (radios with no scope): in CW the radio shows the frequency it hears at
     # its CW pitch (the "zero beat"), so the audio spectrum is offset by that pitch to read real
     # frequencies, and the dial is drawn as the tuned marker. See docs/ADDING-A-RADIO.md.
@@ -352,6 +388,7 @@ class RadioProfile:
             "tbw_options": next((list(m.options) for m in self.menu if m.num == self.tbw_menu), []),
             "hi_swr_raw": self.hi_swr_raw,
             "atas_cat_tune": self.atas_cat_tune,
+            "atas_auto_ready": self.atas_auto.ready(),
             "screen": self.screen,
             "transports": asdict(self.transports) if self.transports else None,
             "capabilities": asdict(self.capabilities) if self.capabilities else None,

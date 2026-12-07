@@ -349,6 +349,7 @@
     connecting: "The radio is switching — try again in a moment.",
     unsupported: "This radio doesn't support that.",
     atas_tune: "TeleRig can't start the ATAS's tune on this radio: press TUNE on the radio, or tune it by hand with PTT and the ATAS keys.",
+    atas_wait: "The ATAS motor rests a minute between tunes. Press TUNE again shortly.",
     critical_admin: "Only an admin can change this setting.",
     rate_limited: "Too many commands — slow down a little.",
     not_owner: "Key PTT first — this works only while you transmit.",
@@ -675,6 +676,7 @@
     }
     if (window.RadioScreen) RadioScreen.render(s, currentRadio);   // the radio's own screen: its icons, VFO-B, HI-SWR
     { const tb = $("tuneBtn"); if (tb) tb.classList.toggle("dim", atasNoCatTune()); }
+    noteAtasAuto(s);
     layoutSummaries();
   }
   // TUNE with the ATAS selected on a radio whose CAT can't start the ATAS's own tune (profile atas_cat_tune: the
@@ -685,7 +687,26 @@
     "the ATAS \u25b2 \u25bc keys beside PTT until the SWR is lowest.";
   function atasNoCatTune() {
     return !!state.connected && state.tuner_select === 3 && !!currentRadio &&
-      currentRadio.protocol === "yaesu" && !currentRadio.atas_cat_tune;
+      currentRadio.protocol === "yaesu" && !currentRadio.atas_cat_tune && !currentRadio.atas_auto_ready;
+  }
+  // TeleRig's own ATAS tune (profile atas_auto, on only once measured: atas_auto_ready): TUNE keys a low-power
+  // carrier and runs the antenna to the SWR dip (yaesu.py _atas_run). Each tune's end (state atas_seq counts them)
+  // is told once; the first frame of a connection only takes the count.
+  const ATAS_AUTO_MSG = {
+    done: ["ATAS tuned.", "info"],
+    nomatch: ["ATAS: no match under 2:1 found on this frequency. Check the antenna, or tune it by hand.", "warn"],
+    stopped: ["ATAS tune stopped. The radio is back on receive, with its mode and power.", "info"],
+    wait: ["ATAS: the motor rests a minute between tunes. Press TUNE again shortly.", "info"],
+    error: ["ATAS tune ended with an error. The radio is back on receive; its next tune starts from all the way in.", "warn"],
+  };
+  let atasSeqSeen = null;
+  function noteAtasAuto(s) {
+    const n = s.connected ? (+s.atas_seq || 0) : null;
+    if (atasSeqSeen !== null && n !== null && n > atasSeqSeen) {
+      const m = ATAS_AUTO_MSG[s.atas_result];
+      if (m) TR.toast(m[0], m[1], { force: true });
+    }
+    atasSeqSeen = n;
   }
 
   const BAND_LABEL = { "144": "2 m", "430": "70 cm", "1200": "23 cm" };

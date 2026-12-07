@@ -194,6 +194,17 @@ C("K: FT-991A tune_atu with the ATAS selected (no CAT command tunes it) -> denie
   ev(OP, {"action": "tune_atu"}, ctx(radio=FakeRadio("ft991a", tuner_select=3))).reason, "atas_tune")
 C("K: ... with the internal tuner selected -> claim tune",
   ev(OP, {"action": "tune_atu"}, ctx(radio=FakeRadio("ft991a", tuner_select=1))).extra.get("claim"), "tune")
+_auto = dataclasses.replace(profiles.PROFILES["ft991a"], atas_auto=profiles.AtasAuto(
+    enabled=True, retract_s=30, extend_s=30, press_s=0.2, up_lengthens=True, swr_good_raw=40))
+_ar = FakeRadio("ft991a", tuner_select=3)
+_ar.profile = _auto
+C("K: ... the ATAS selected and TeleRig's own ATAS tune measured and on (AtasAuto.ready) -> claim tune",
+  ev(OP, {"action": "tune_atu"}, ctx(radio=_ar)).extra.get("claim"), "tune")
+_ar.state["atas_wait_until"] = __import__("time").time() + 30
+C("K: ... during the motor's rest after a tune -> denied atas_wait",
+  ev(OP, {"action": "tune_atu"}, ctx(radio=_ar)).reason, "atas_wait")
+C("K: ... the FT-991A's own profile: TeleRig's ATAS tune is off until measured -> ready() False",
+  profiles.PROFILES["ft991a"].atas_auto.ready(), False)
 C("K: VOX on a Yaesu -> unsupported", ev(OP, {"action": "rx_func", "name": "vox", "on": True}, ctx(radio=FakeRadio("ft991a"))).reason, "unsupported")
 C("K: VOX on an Icom -> claim vox", ev(OP, {"action": "rx_func", "name": "vox", "on": True}).extra.get("claim"), "vox")
 cwr = FakeRadio(mode_name="CW")

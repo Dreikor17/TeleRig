@@ -655,12 +655,54 @@ class YaesuSimTransport(Transport):
         # sim always answered TX0; and the TX arbiter's reconciliation dropped every PTT claim on
         # the FT-991A profile about 2.5 s after keying. Nothing is ever keyed: this is a number.
         self.tx = "0"
+        # A simulated ATAS-120A, off unless a test turns it on (atas_on): UP; / DN; run its motor for
+        # atas_press_s while the radio transmits (receiving they step the dial 10 Hz, like the mic keys); the
+        # SWR (RM6) dips where it resonates on the dial frequency (7 MHz all the way out, 50 MHz all the way in).
+        # Its ends stop it (the clutch: atas_end_s counts the time pushed against one). Nothing is keyed.
+        self.atas_on = False
+        self.atas_pos = 0.5            # travel fraction: 0 all the way in, 1 all the way out
+        self.atas_extend_s = 8.0       # all the way in -> out
+        self.atas_retract_s = 8.0      # out -> in
+        self.atas_press_s = 0.15       # how long one press runs the motor
+        self.atas_up_lengthens = True
+        self.atas_dip = 0.15           # how wide the SWR dip is (travel fraction from resonance to off-scale)
+        self.atas_motor = 0            # +1 lengthening, -1 shortening, 0 stopped
+        self.atas_until = 0.0
+        self.atas_t = time.time()
+        self.atas_presses = 0          # presses that ran the motor (while transmitting)
+        self.atas_rx_presses = 0       # presses while receiving (the dial moved instead)
+        self.atas_end_s = 0.0
         if getattr(profile, "sh_onoff", False):
             self._ops["SH0"] = "000"   # the FT-891 form: WIDTH off (the default bandwidth), code 00
 
     @property
     def name(self) -> str:
         return "Simulator (CAT)"
+
+    def _atas_run(self) -> None:
+        """Move the simulated ATAS by the motor time since the last look."""
+        now = time.time()
+        if self.atas_motor:
+            t1 = min(now, self.atas_until)
+            dt = max(0.0, t1 - self.atas_t)
+            travel = self.atas_extend_s if self.atas_motor > 0 else self.atas_retract_s
+            pos = self.atas_pos + self.atas_motor * dt / travel
+            if pos > 1.0 or pos < 0.0:
+                over = (pos - 1.0) if pos > 1.0 else -pos
+                self.atas_end_s += over * travel
+            self.atas_pos = min(1.0, max(0.0, pos))
+            if now >= self.atas_until:
+                self.atas_motor = 0
+        self.atas_t = now
+
+    def atas_resonance(self, hz=None) -> float:
+        f = float(hz or self.freq)
+        return min(1.0, max(0.0, (50e6 / f - 1.0) / (50e6 / 7e6 - 1.0)))
+
+    def atas_swr_raw(self) -> int:
+        self._atas_run()
+        d = abs(self.atas_pos - self.atas_resonance())
+        return int(10 + 245 * min(1.0, d / self.atas_dip))
 
     def start(self, on_bytes: Callable[[bytes], None]) -> None:
         self._on_bytes = on_bytes
@@ -726,6 +768,18 @@ class YaesuSimTransport(Transport):
         elif cmd == "SM0":
             lvl = int(90 + 70 * abs(math.sin((time.time() - self._t0) * 0.7)))   # wandering S-meter
             out = f"SM0{min(255, lvl):03d};"
+        elif cmd in ("UP", "DN") and self.atas_on:   # the mic UP / DWN keys
+            if self.tx in ("1", "2"):
+                self._atas_run()
+                up = cmd == "UP"
+                self.atas_motor = 1 if up == self.atas_up_lengthens else -1
+                self.atas_until = time.time() + self.atas_press_s
+                self.atas_presses += 1
+            else:
+                self.freq += 10 if cmd == "UP" else -10
+                self.atas_rx_presses += 1
+        elif cmd == "RM6" and self.atas_on:
+            out = f"RM6{self.atas_swr_raw() if self.tx in ('1', '2') else 0:03d};"
         elif cmd.startswith("RM") and len(cmd) >= 3 and cmd[2] in "012345678":   # READ METER
             p1 = cmd[2]
             v = int(70 + 80 * abs(math.sin((time.time() - self._t0) * (0.6 + int(p1) * 0.13))))

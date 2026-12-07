@@ -50,7 +50,8 @@ or explicitly marked N/A with a reason. When in doubt, **fail safe** (don't tran
    - **the arbiter's own 120 s session clock:** a session holding `ptt` or `vox` is
      force‑released 120 s after it started (a monotonic clock that a new claim does not restart),
      whatever the radio's deadline says. A CW message is capped at its duration + 5 s (≤ 300 s)
-     and TUNE at 20 s. One SSTV picture (a `ptt` claim that names its mode) gets its own session
+     and TUNE at 20 s (TeleRig's own ATAS tune: the radio's `tune_cap_s()`, its transmit budget + 6 s;
+     its end, state `atas_tuning`, ends the claim at once; at the cap `tune_stop` unkeys it). One SSTV picture (a `ptt` claim that names its mode) gets its own session
      limit, its time on the air + 5 s, at most 3 s inside the radio's TOT (item 5); a mode that
      doesn't fit the radio is refused. The handler's failsafe (item 2) stays as a second layer,
      which clamps a picture's hold to its own `ptt_hold_max` again;
@@ -243,6 +244,22 @@ this list whenever a radio turns up something new.
   ATAS tune. Profile `atas_cat_tune` False: TUNE sends nothing with the ATAS selected, the page says what
   does tune it, and `policy.py` refuses it (`atas_tune`). On a new radio with an ATAS, try its tune command
   with the operator before letting TUNE send it.
+- **TeleRig's own ATAS tune (profile `atas_auto`, `profiles.AtasAuto`), off until measured.** Where no CAT
+  command tunes the ATAS, TeleRig can do what the radio does: on the operator's TUNE press, set FM at 5 W, key
+  (`TX1;`), run the antenna with the mic UP / DWN emulation (`UP;` / `DN;`: they move it only while the radio
+  transmits; receiving they step the VFO) a press every `press_s`, read the SWR (`RM6;`) each press, stop
+  once past the dip (a reading `hysteresis_raw` above the best, the best under `swr_good_raw` = 2:1), run back to
+  the best, unkey, put the mode and power back. The position is kept as motor time from all the way in, as the
+  radio keeps it (the operator, 2026‑12‑04: after power‑up its first tune runs the antenna all the way in, then
+  it knows which way to go for each frequency; 40 m is all the way out). Not known (after connect, a hand step,
+  a transmission from the radio itself, its TX answer 2): the tune homes first, all the way in for
+  `retract_s × home_margin`, keyed (the radio homes without transmitting; TeleRig can't). Bounded: at most
+  `tx_budget()` on the air (homing + one sweep each way, never past `max_tx_s` = 110 s, inside PTT_TIMEOUT), the
+  poll's stuck‑TX failsafe armed just past it, the arbiter's claim cap a few seconds past that; STOP, a drop, a
+  disconnect, the radio itself going back to receive end it with the key up; `cooldown_s` between tunes (policy
+  `atas_wait`). `ready()` needs `enabled` and every measured value (`retract_s`, `extend_s`, `press_s`,
+  `up_lengthens`, `swr_good_raw`), so a profile without them behaves as before. Tested on the simulator's ATAS
+  model only (`backend/atas_auto_test.py`); every on‑air test is the operator's.
 - **HI‑SWR is the radio's, not a CAT flag.** No CAT read says HI‑SWR; TeleRig lights it when the SWR reading
   (`RM6`, read while transmitting whatever meter is picked) reaches the radio's own 3:1 mark (profile
   `hi_swr_raw`: on the FT‑991A's screen the 3.0 sits under S9, about raw 121). Check it against a known load

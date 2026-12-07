@@ -121,6 +121,17 @@ class YaesuRadio:
         self._tune_thread: Optional[threading.Thread] = None   # a tune being watched (_watch_tune)
         self._tune_cancel = threading.Event()  # STOP / disconnect: no further tune command is sent
         self._ac_tuning = False       # the radio's AC answer says it is tuning (AC002)
+        # TeleRig's own ATAS tune (profile atas_auto). The antenna's position as a fraction of its travel
+        # (0 = all the way in, 1 = all the way out), kept by motor time like the radio does; None = not known
+        # (after connect, a hand step, a transmission TeleRig didn't key): the next tune drives it all the way
+        # in first. _atas_spots: band -> (frequency, position) of its last good tune.
+        self._atas_pos: Optional[float] = None
+        self._atas_spots: dict = {}
+        self._atas_last = None        # (frequency, position) of the last good tune, any band
+        self._atas_busy = False       # TeleRig's own ATAS tune is running (its thread keys the radio)
+        self._atas_deadline = 0.0     # monotonic: the tune's transmit budget ends
+        self._pc_raw: Optional[int] = None   # the radio's PC answer (0-100), to put the power back after a tune
+        self._swr_n = 0               # counts SWR answers (RM6), so a tune only reads fresh ones
 
     # -- lifecycle -----------------------------------------------------------
     def connect(self, transport, profile=None) -> None:
@@ -150,6 +161,16 @@ class YaesuRadio:
         self.state["swr_raw"] = 0
         self._tune_cancel.set()
         self._ac_tuning = False
+        # TeleRig's own ATAS tune: the radio may have been off, so where the antenna is isn't known
+        self._atas_pos = None
+        self._atas_busy = False
+        self._pc_raw = None
+        self.state["atas_tuning"] = False   # TeleRig's own ATAS tune is running (the TX arbiter watches it)
+        self.state["atas_phase"] = ""       # home | sweep | back while it runs
+        self.state["atas_result"] = ""      # done | nomatch | stopped | wait | error: the last tune's end
+        self.state["atas_best"] = 0         # the lowest SWR reading (RM6) it saw
+        self.state["atas_seq"] = 0          # counts results, so the page tells each once
+        self.state["atas_wait_until"] = 0.0 # wall clock: no new tune before this (the motor's rest)
         transport.start(self._on_bytes)
         self.state["connected"] = True
         self.state["transport"] = transport.name
@@ -424,6 +445,7 @@ class YaesuRadio:
             if key == "SWR":
                 changed = self._note_swr(min(255, int(m[3:6])))
         elif m.startswith("PC") and len(m) >= 5 and m[2:5].isdigit():
+            self._pc_raw = int(m[2:5])
             self.state["rfpwr"] = _unscale(int(m[2:5]), self._max_watts())
         elif m.startswith("AG0") and len(m) >= 6 and m[3:6].isdigit():
             self.state["af"] = int(m[3:6])
@@ -518,6 +540,8 @@ class YaesuRadio:
                     changed = True
         elif m.startswith("TX") and len(m) >= 3:
             ptt = m[2] in ("1", "2")                              # status only; never keyed here
+            if m[2] == "2" and self.state.get("tuner_select") == 3 and not self._atas_busy:
+                self._atas_pos = None                             # the radio's own TUNE or mic: it may have moved
             if ptt and not self.state.get("ptt"):
                 self.state["hi_swr"] = False                      # a new transmission: its own SWR
             self.state["ptt"] = ptt
@@ -593,6 +617,7 @@ class YaesuRadio:
         lights HI-SWR, as its screen does; it stays lit after the transmission (a tune that couldn't match)
         until the next one or another frequency. True when HI-SWR changed."""
         self.state["swr_raw"] = raw
+        self._swr_n += 1
         lim = getattr(self.profile, "hi_swr_raw", 0)
         if not lim or not self.state.get("ptt") or self.state.get("hi_swr") or raw < lim:
             return False
@@ -1056,6 +1081,8 @@ class YaesuRadio:
             return                                    # one tune at a time
         atas = self.state.get("tuner_select") == 3
         if atas and not getattr(self.profile, "atas_cat_tune", False):
+            if self._atas_auto_on():
+                self._atas_start()                    # TeleRig's own tune (profile atas_auto, when measured)
             return
         if not atas:
             self.state["tuner"] = 1
@@ -1068,8 +1095,236 @@ class YaesuRadio:
 
     def tune_stop(self) -> None:
         """STOP (the TX arbiter, txarb): the tune isn't watched further. Nothing is sent to the radio: its own
-        tune ends on its own (or with its TUNE key)."""
+        tune ends on its own (or with its TUNE key). TeleRig's own ATAS tune stops its motor at once and unkeys
+        (its thread's finally)."""
         self._tune_cancel.set()
+
+    def tune_cap_s(self) -> Optional[float]:
+        """How long the TX arbiter's tune claim may last (txarb._set_cap): TeleRig's own ATAS tune transmits up
+        to its budget, so the claim outlives it by a few seconds; None = the arbiter's usual TUNE_CAP."""
+        if not self._atas_auto_on():
+            return None
+        return self._atas_cfg().tx_budget(self._atas_pos is None) + 6.0
+
+    # -- TeleRig's own ATAS tune (profile atas_auto) ------------------------------------------------------
+    # The FT-991A refuses every CAT tune command with the ATAS selected (profile atas_cat_tune), so TeleRig does
+    # what the radio's own tune does: on the operator's TUNE press it keys a low-power carrier, runs the antenna
+    # with the mic UP / DWN emulation (UP; / DN; move it only while the radio transmits; receiving they'd step
+    # the VFO), reads the SWR (RM6) as it goes and stops at the dip. The position is kept as motor time, the way
+    # the radio keeps it: unknown, it first drives all the way in (homing: the radio does that without
+    # transmitting, TeleRig can't). Bounded: one tune transmits at most AtasAuto.tx_budget() (the poll's
+    # stuck-TX failsafe is armed past it, the arbiter's claim cap too); STOP, a drop or a disconnect unkeys at
+    # once; mode and power are put back. OFF until the operator's measurements are in (AtasAuto.ready()).
+
+    def _atas_cfg(self):
+        a = getattr(self.profile, "atas_auto", None)
+        return a if (a is not None and a.ready()) else None
+
+    def _atas_auto_on(self) -> bool:
+        """TUNE runs TeleRig's own ATAS tune: the ATAS selected, no CAT tune command, atas_auto measured."""
+        return (self.state.get("tuner_select") == 3 and not getattr(self.profile, "atas_cat_tune", False)
+                and self._atas_cfg() is not None)
+
+    def _atas_report(self, result: str, best=None) -> None:
+        self.state["atas_result"] = result
+        self.state["atas_best"] = int(best or 0)
+        self.state["atas_seq"] = int(self.state.get("atas_seq") or 0) + 1
+        self._emit_state()
+
+    def _atas_start(self) -> None:
+        if time.time() < float(self.state.get("atas_wait_until") or 0):
+            self._atas_report("wait")                # the motor's rest between tunes
+            return
+        cfg = self._atas_cfg()
+        self._tune_cancel = threading.Event()
+        self._atas_busy = True
+        self.state["tuning"] = True
+        self.state["atas_tuning"] = True
+        self.state["atas_phase"] = ""
+        self._emit_state()
+        self._tune_thread = threading.Thread(target=self._atas_run, args=(cfg, self._tune_cancel),
+                                             daemon=True, name="yaesu-atas")
+        self._tune_thread.start()
+
+    def _atas_band(self, hz: int) -> str:
+        for b in getattr(self.profile, "bands", None) or []:
+            if b.lo <= hz <= b.hi:
+                return b.name
+        return str(int(hz) // 1_000_000)
+
+    def _atas_phase(self, phase: str) -> None:
+        self.state["atas_phase"] = phase
+        self._emit_state()
+
+    def _atas_alive(self, cancel: threading.Event, keyed_at: float) -> bool:
+        """Go on: not stopped, still connected, inside the budget, and the radio still transmitting (a TX
+        answer that says receive twice in a row, past the first second: the radio, its TOT or the failsafe
+        ended it)."""
+        if cancel.is_set() or self._tp is None or self._poll_stop.is_set() or not self.state.get("connected"):
+            return False
+        if time.monotonic() >= self._atas_deadline:
+            return False
+        if keyed_at and time.monotonic() - keyed_at > 1.0:
+            if not self.state.get("ptt"):
+                self._atas_rx += 1
+                if self._atas_rx >= 2:
+                    return False
+            else:
+                self._atas_rx = 0
+        return True
+
+    def _atas_swr(self, cancel: threading.Event, timeout: float = 0.8) -> Optional[int]:
+        """Ask for the SWR (RM6;) and wait for a fresh answer."""
+        n = self._swr_n
+        self._send("RM6;")
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and not cancel.is_set():
+            if self._swr_n != n:
+                return int(self.state.get("swr_raw") or 0)
+            cancel.wait(0.03)
+        return None
+
+    def _atas_move(self, cfg, cancel, keyed_at, lengthen: bool, secs: Optional[float] = None, watch: bool = False):
+        """Run the motor one way: a press (UP; or DN;) every cfg.press_s while the radio transmits, the position
+        moved by the time it ran. secs = how long (None: to the end of the travel). watch: read the SWR every
+        press and stop once past the dip (a reading hysteresis_raw above the best, the best under 2:1).
+        Returns (why, best_raw, best_pos): why = dip | done | end | stopped."""
+        cmd = "UP;" if bool(lengthen) == bool(cfg.up_lengthens) else "DN;"
+        travel = cfg.extend_s if lengthen else cfg.retract_s
+        step = cfg.press_s / travel                      # the travel fraction one press moves it
+        end = (time.monotonic() + secs) if secs is not None else None
+        best, best_pos = None, self._atas_pos
+        while True:
+            if not self._atas_alive(cancel, keyed_at):
+                return ("stopped", best, best_pos)
+            if end is not None and time.monotonic() >= end:
+                return ("done", best, best_pos)
+            pos = self._atas_pos
+            if secs is None and pos is not None and (pos >= 1.0 if lengthen else pos <= 0.0):
+                return ("end", best, best_pos)
+            n = self._swr_n
+            self._send(cmd)
+            if watch:
+                self._send("RM6;")
+            cancel.wait(cfg.press_s)
+            if pos is not None:
+                self._atas_pos = min(1.0, max(0.0, pos + (step if lengthen else -step)))
+            if watch and self._swr_n != n:
+                raw = int(self.state.get("swr_raw") or 0)
+                if best is None or raw < best:
+                    best, best_pos = raw, self._atas_pos
+                elif best <= cfg.swr_good_raw and raw >= best + cfg.hysteresis_raw:
+                    return ("dip", best, best_pos)
+
+    def _atas_back_to(self, cfg, cancel, keyed_at, lengthen_was: bool, best_pos) -> None:
+        """After passing the dip, run back to where the SWR was lowest."""
+        if best_pos is None or self._atas_pos is None:
+            return
+        delta = abs(self._atas_pos - best_pos)
+        if delta <= 0:
+            return
+        travel = cfg.retract_s if lengthen_was else cfg.extend_s    # back = the other way
+        self._atas_phase("back")
+        self._atas_move(cfg, cancel, keyed_at, not lengthen_was, secs=delta * travel)
+
+    def _atas_direction(self, hz: int) -> bool:
+        """Which way to run first: True = longer (a lower resonance). At an end, away from it; else toward the
+        band's last good spot, else lower than the last tune = longer; else longer."""
+        pos = self._atas_pos
+        if pos is not None and pos <= 0.0:
+            return True
+        if pos is not None and pos >= 1.0:
+            return False
+        spot = self._atas_spots.get(self._atas_band(hz))
+        if spot is not None and pos is not None and abs(spot[1] - pos) > 0.01:
+            return spot[1] > pos
+        if self._atas_last is not None:
+            return hz < self._atas_last[0]
+        return True
+
+    def _atas_run(self, cfg, cancel: threading.Event) -> None:
+        result, best = "error", None
+        keyed_at = 0.0
+        saved_pc = self._pc_raw
+        saved_md = YAESU_MD.get(self.state.get("mode_name") or "")
+        hz = int(self.state.get("freq") or 0)
+        homing = self._atas_pos is None
+        budget = cfg.tx_budget(homing)
+        self._atas_rx = 0
+        self._atas_deadline = time.monotonic() + budget + 2.0     # (re-set at the key; this covers the setup)
+        try:
+            if saved_md != cfg.mode:
+                self._send(f"MD0{cfg.mode};")                     # a steady carrier (FM)
+            self._send(f"PC{cfg.power:03d};")                     # low power
+            if cancel.wait(0.4) or not self._atas_alive(cancel, 0.0):
+                result = "stopped"
+                return
+            keyed_at = time.monotonic()
+            self._atas_deadline = keyed_at + budget
+            self._ptt_deadline = keyed_at + budget + 2.0          # the poll's stuck-TX failsafe, past the budget
+            self.state["ptt"] = True
+            self.state["ptt_tot"] = int(budget)
+            self._send("TX1;")
+            self._emit_state()
+            cancel.wait(0.5)                                      # the carrier settles before the first reading
+            if homing:
+                self._atas_phase("home")
+                why, _, _ = self._atas_move(cfg, cancel, keyed_at, False, secs=cfg.retract_s * cfg.home_margin)
+                if why != "done":
+                    result = "stopped"
+                    return
+                self._atas_pos = 0.0
+            first = self._atas_swr(cancel)
+            if first is not None and first <= cfg.swr_good_raw:
+                result, best = "done", first                      # already matched: the motor stays put
+                return
+            lengthen = self._atas_direction(hz)
+            self._atas_phase("sweep")
+            why, best, best_pos = self._atas_move(cfg, cancel, keyed_at, lengthen, watch=True)
+            if why == "end" and not (best is not None and best <= cfg.swr_good_raw):
+                lengthen = not lengthen                           # nothing that way: the other way, once
+                why, b2, p2 = self._atas_move(cfg, cancel, keyed_at, lengthen, watch=True)
+                if b2 is not None and (best is None or b2 < best):
+                    best, best_pos = b2, p2
+            if why == "stopped" and not self._atas_alive(cancel, keyed_at) and time.monotonic() < self._atas_deadline:
+                result = "stopped"
+                return
+            if best is not None and best <= cfg.swr_good_raw:
+                if why in ("dip", "end", "stopped"):
+                    self._atas_back_to(cfg, cancel, keyed_at, lengthen, best_pos)
+                result = "done"
+            else:
+                result = "nomatch"
+        except Exception:
+            self._atas_pos = None                                 # where it stopped isn't known
+            result = "error"
+        finally:
+            if keyed_at:
+                try:
+                    self._send("TX0;")                            # ALWAYS unkey
+                except Exception:
+                    pass
+                self.state["ptt"] = False
+                self._ptt_deadline = None
+                self.state["ptt_tot"] = PTT_TIMEOUT
+                self.state["atas_wait_until"] = time.time() + cfg.cooldown_s
+            try:
+                if saved_md and saved_md != cfg.mode:
+                    self._send(f"MD0{saved_md};")                 # the operator's mode and power back
+                if saved_pc is not None:
+                    self._send(f"PC{saved_pc:03d};")
+            except Exception:
+                pass
+            if result == "done" and self._atas_pos is not None:
+                self._atas_spots[self._atas_band(hz)] = (hz, self._atas_pos)
+                self._atas_last = (hz, self._atas_pos)
+            if result == "done":
+                self.state["hi_swr"] = False             # the sweep lit HI-SWR on the way to the match
+            self._atas_busy = False
+            self.state["tuning"] = False
+            self.state["atas_tuning"] = False
+            self.state["atas_phase"] = ""
+            self._atas_report(result, best)
 
     def _tune_started(self) -> bool:
         """The radio is tuning: it transmits (its TX answer) or its AC answer says tuning (AC002). (Not a PO
@@ -1110,8 +1365,9 @@ class YaesuRadio:
         transmitting — otherwise UP;/DN; would shift the VFO — so this never keys TX itself and
         can't move anything unless the operator has already keyed PTT. The operator watches SWR
         (the UI switches the meter to SWR) and steps to the minimum, exactly as on the radio."""
-        if not self.state.get("ptt") or not self.state.get("connected"):
+        if not self.state.get("ptt") or not self.state.get("connected") or self._atas_busy:
             return
+        self._atas_pos = None                      # moved by hand: TeleRig's own tune homes it next time
         self._send("UP;" if int(direction) > 0 else "DN;")
 
     def set_ptt(self, tx: bool, hold: Optional[float] = None) -> None:

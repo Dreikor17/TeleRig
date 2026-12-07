@@ -243,7 +243,16 @@ class TxArbiter:
         if k == "cw":
             self.claim_cap[k] = now + self._cw_cap(args)
         elif k == "tune":
-            self.claim_cap[k] = now + TUNE_CAP
+            self.tune_seen = False                     # a new tune claim: no earlier ATAS flag carries over
+            # TeleRig's own ATAS tune (yaesu.py, profile atas_auto) transmits for longer than a radio's own tune:
+            # the radio says how long (tune_cap_s), else TUNE_CAP
+            cap = None
+            try:
+                f = getattr(self.radio(), "tune_cap_s", None)
+                cap = f() if callable(f) else None
+            except Exception:
+                cap = None
+            self.claim_cap[k] = now + (float(cap) if cap else TUNE_CAP)
         else:
             self.claim_cap.pop(k, None)
 
@@ -339,6 +348,8 @@ class TxArbiter:
         return True
 
     def _drop(self, k: str) -> None:
+        if k == "tune":
+            self.tune_seen = False
         self.claims.discard(k)
         self.claim_start.pop(k, None)
         self.claim_cap.pop(k, None)
@@ -510,6 +521,12 @@ class TxArbiter:
         else:
             for k in list(self.claims):
                 key = STATE_KEY.get(k)
+                if k == "tune":
+                    # TeleRig's own ATAS tune is observable (state atas_tuning): once seen running, its end ends
+                    # the claim, so the radio is free again at once, not at the cap. A radio's own tune isn't.
+                    if st.get("atas_tuning"):
+                        self.tune_seen = True
+                    key = "atas_tuning" if getattr(self, "tune_seen", False) else None
                 if key is None:
                     continue
                 if st.get(key):
@@ -566,9 +583,19 @@ class TxArbiter:
         if dropped:
             if not self.claims:
                 # reason `done` when a CW message finished on its own, else `radio`
-                self._end_session("done" if dropped == ["cw"] else "radio", None, radio_ended=dropped)
+                self._end_session("done" if dropped in (["cw"], ["tune"]) else "radio", None, radio_ended=dropped)
             else:
                 self._bcast()
+
+    def _tune_cap_stop(self) -> None:
+        """A tune claim at its cap: TeleRig's own ATAS tune (yaesu.py) still running is stopped (it unkeys);
+        a radio's own tune has nothing to stop (tune_stop sends nothing)."""
+        try:
+            stop = getattr(self.radio(), "tune_stop", None)
+            if callable(stop):
+                stop()
+        except Exception as e:
+            self.log(f"TeleRig: tune stop at its cap failed: {e!r}")
 
     def _caps_expired(self, expired: list, st: dict) -> bool:
         """Per-claim caps (I18, F19): a cw or tune cap ends THAT claim only; ptt and vox stay on the
@@ -586,10 +613,13 @@ class TxArbiter:
             if "cw" in expired:
                 self.force_release("timeout", claim="cw")
             else:
+                self._tune_cap_stop()
                 self._drop("tune")
                 self._end_session("done", None)
             return True
         for k in expired:
+            if k == "tune":
+                self._tune_cap_stop()
             if k == "cw":
                 try:
                     if st.get("cw_tx"):

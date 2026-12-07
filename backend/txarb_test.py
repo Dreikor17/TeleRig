@@ -1032,5 +1032,55 @@ async def t68():
 
 asyncio.run(t68())
 
+
+# -- TeleRig's own ATAS tune (yaesu.py, profiles.AtasAuto): its claim cap, its end, its cap stop ----------------
+class AtasRadio(FakeRadio):
+    """A Yaesu whose TUNE runs TeleRig's own ATAS tune: it names its claim cap and its state shows it running."""
+
+    def __init__(self):
+        super().__init__("ft991a")
+        self.state["atas_tuning"] = False
+
+    def tune_cap_s(self):
+        return 50.0
+
+    def tune_atu(self):
+        self.calls.append(("tune_atu",))
+        self.state["atas_tuning"] = True
+
+    def tune_stop(self):
+        self.calls.append(("tune_stop",))
+        self.state["atas_tuning"] = False
+
+
+e = Env(radio=AtasRadio())
+a = e.conn(1)
+C("ATAS auto: TUNE -> started", e.arb.claim(a, "tune", seq=1), "started")
+C("... the claim cap is the radio's (tune_cap_s), not TUNE_CAP", e.arb.claim_cap["tune"] - e.clock.t, 50.0)
+for _ in range(4):
+    e.arb.on_tx_hb(a)
+    e.tick(1.0)
+C("... still held while the tune runs", e.arb.claims, {"tune"})
+e.radio.state["atas_tuning"] = False                       # the tune ended on its own
+for _ in range(3):
+    e.arb.on_tx_hb(a)
+    e.tick(1.0)
+C("... its end ends the claim at once (not at the cap): IDLE, tx_end done",
+  (e.arb.owner, e.evs("tx_end")[-1]["reason"]), (None, "done"))
+
+e = Env(radio=AtasRadio())
+a = e.conn(1)
+e.arb.claim(a, "tune", seq=1)
+for _ in range(52):
+    e.arb.on_tx_hb(a)
+    e.tick(1.0)
+C("ATAS auto still running at the claim's cap: tune_stop sent, IDLE",
+  (("tune_stop",) in e.radio.calls, e.arb.owner), (True, None))
+
+e = Env()                                                   # a radio with no tune_cap_s: unchanged
+a = e.conn(1)
+e.arb.claim(a, "tune")
+C("a radio's own tune (no tune_cap_s): the cap stays TUNE_CAP", e.arb.claim_cap["tune"] - e.clock.t, txarb.TUNE_CAP)
+
 print("\nALL PASS" if _ok else "\nSOME FAILED")
 raise SystemExit(0 if _ok else 1)

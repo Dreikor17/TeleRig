@@ -66,7 +66,7 @@ NEW_ACTIONS = frozenset({"tx_hb", "tx_stop", "rx_audio", "mic", "bridge_tx"})
 
 DENY_REASONS = ("role", "unknown_action", "not_connected", "connecting", "unsupported",
                 "critical_admin", "tot_off_confirm", "tx_route_confirm", "rate_limited",
-                "not_owner", "invalid", "too_large", "atas_tune")   # atas_tune: TUNE with an ATAS no CAT command tunes
+                "not_owner", "invalid", "too_large", "atas_tune", "atas_wait")   # atas_tune: TUNE with an ATAS no CAT command tunes
 
 # Server constants the validators share (kept here so policy has no server import).
 LEVEL_TARGETS = frozenset({"af", "rf", "sql", "rfpwr", "nr_level", "nb_level", "pbt1", "pbt2",
@@ -475,10 +475,17 @@ def _k_checks(action: str, claim: str, conn, cmd: dict, ctx) -> Optional[Verdict
     elif claim == "tune":
         if not getattr(caps, "tuner", False):
             return deny(action, "unsupported", **_seq_extra(conn, cmd))
-        # the ATAS selected on a radio whose CAT can't start its tune (profiles atas_cat_tune): nothing to key
+        # the ATAS selected on a radio whose CAT can't start its tune (profiles atas_cat_tune): nothing to key,
+        # unless TeleRig's own ATAS tune is measured and on (profiles AtasAuto.ready()); then not during the
+        # motor's rest between two tunes (state atas_wait_until, wall clock)
         if (getattr(prof, "protocol", "") == "yaesu" and st.get("tuner_select") == 3
                 and not getattr(prof, "atas_cat_tune", False)):
-            return deny(action, "atas_tune", **_seq_extra(conn, cmd))
+            auto = getattr(prof, "atas_auto", None)
+            if auto is None or not auto.ready():
+                return deny(action, "atas_tune", **_seq_extra(conn, cmd))
+            import time as _time
+            if _time.time() < float(st.get("atas_wait_until") or 0):
+                return deny(action, "atas_wait", **_seq_extra(conn, cmd))
     elif claim == "vox":
         if getattr(prof, "protocol", "civ") != "civ" or "vox" not in (getattr(caps, "tx_funcs", None) or []):
             return deny(action, "unsupported", **_seq_extra(conn, cmd))

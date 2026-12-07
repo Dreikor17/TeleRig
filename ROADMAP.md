@@ -320,6 +320,12 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   or to tune by hand: in FM or AM at low power, key PTT and step the antenna with the ATAS ▲ ▼ keys beside PTT
   while watching the SWR; the server refuses it too. HI‑SWR lights when the SWR passes the radio's 3:1 mark
   while it transmits (the SWR is read whatever meter is picked).
+- **TeleRig's own ATAS tune (built, OFF until measured).** TUNE with the ATAS selected would key FM at 5 W,
+  run the antenna with the mic up / down presses while reading the SWR, stop at the dip under 2:1, then unkey
+  and put the mode and power back; the antenna's position is kept by motor time, like the radio does, and it
+  drives it all the way in first when that isn't known. Bounded transmit time, STOP unkeys at once, a minute's
+  rest between tunes. Waiting on the operator's measurements (full retract and extend times, how often to
+  repeat a press, which way UP moves it, the SWR reading at 2:1) before it is turned on in the FT‑991A profile.
 - **TBW on a Yaesu.** The TX tab's TBW keys did nothing on the FT‑991A and FT‑891; they are now the radio's
   own SSB TX BPF choices (100‑3000 to 400‑2600), and the lit one is the radio's answer.
 
