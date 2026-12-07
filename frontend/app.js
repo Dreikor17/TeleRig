@@ -1080,6 +1080,9 @@
   ["pointerup", "pointercancel", "blur"].forEach(ev => window.addEventListener(ev, atasRelease));
   document.addEventListener("pointerout", (e) => { if (e.target.closest && e.target.closest('[data-act="atas_step"]')) atasRelease(); });
   document.addEventListener("visibilitychange", atasRelease);
+  document.addEventListener("contextmenu", (e) => {     // a phone's long press is the held key, not a menu
+    if (e.target.closest && e.target.closest('[data-act="atas_step"]')) e.preventDefault();
+  });
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;

@@ -759,7 +759,9 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
 .atas-tune{flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;gap:4px;
   min-width:76px;padding:6px 8px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px}
 .atas-lbl{font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--accent-hi);text-align:center}
-.atas-btn{padding:4px 0;font-size:15px;line-height:1}
+.atas-btn{padding:4px 0;font-size:15px;line-height:1;
+  /* a held key: no text selection, copy callout or scroll on a phone */
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
 .atas-btn.armed{border-color:var(--danger);box-shadow:0 0 8px rgba(239,68,68,.55)}
 .atas-hint{font-size:9px;color:var(--txt-dim);text-align:center;line-height:1.2}
 
