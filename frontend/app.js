@@ -1974,8 +1974,11 @@
   function selectedRadio() { return radios.find(p => p.id === $("radioSel").value) || radios[0] || null; }
   // ---- SET menu (Setup tab): data-driven accordion from currentRadio.menu ----
   let menuItems = {}, menuCache = {};
+  let menuSent = {};                             // num -> {it, value, seen, timer}: changes awaiting the read-back
+  const menuStatTimers = {};
   function renderMenu(p) {
     const root = $("menuRoot"); if (!root) return;
+    for (const n in menuSent) menuUntrack(+n);
     menuItems = {}; menuCache = {}; root.innerHTML = "";
     const items = (p && p.menu) || [];
     if (!items.length) { root.hidden = true; return; }
@@ -2052,7 +2055,13 @@
       r.addEventListener("change", () => writeMenu(it, +r.value));
       ctl.appendChild(r); ctl.appendChild(val); row.appendChild(ctl);
     }
+    if (!it.readonly) {                            // what happened to the last change (menuStat)
+      const st = document.createElement("div"); st.className = "mi-stat"; st.dataset.role = "stat";
+      st.setAttribute("aria-live", "polite"); st.hidden = true;
+      row.appendChild(st);
+    }
     if (it.num in menuCache) applyMenuValue(it, row, menuCache[it.num]);
+    if (menuSent[it.num]) menuStat(it.num, "pending", "Sending to the radio…");
     return row;
   }
   function menuOption(it, value) {
@@ -2115,12 +2124,65 @@
     const msg = { action: "menu_write", num: it.num, value: value };
     if (confirmTag) msg.confirm = confirmTag;
     pendingMenu = { it, value, confirm: confirmTag, at: Date.now() };
+    menuTrack(it, value);
     send(msg);
   }
   function revertPendingMenu() {
     const p = pendingMenu;
     pendingMenu = null;
-    if (p) revertMenuItem(p.it);
+    if (p) { menuUntrack(p.it.num); menuStat(p.it.num, "bad", "Not changed"); revertMenuItem(p.it); }
+  }
+  // The row's status line: every change shows "Sending to the radio…" until the radio's own read-back
+  // (the server reads the item again after each write) answers it: "Saved on the radio" when the radio
+  // now holds the new value, "The radio kept …" when it holds another, "No answer from the radio" when
+  // nothing came back. A read-back of the OLD value can arrive first (a group read that was already on
+  // its way), so a mismatch only counts once the wait is over.
+  const MENU_WAIT_MS = 3000;
+  function menuIdx(it, v) {                      // a value as the enum's index (a write or a read may give the text)
+    if (typeof v === "number") return v;
+    if (/^-?\d+$/.test(String(v).trim()) && !(it.options || []).includes(v)) return +v;
+    return (it.options || []).indexOf(v);
+  }
+  function menuSame(it, a, b) {
+    return it.kind === "enum" ? menuIdx(it, a) === menuIdx(it, b) : +a === +b;
+  }
+  function menuShow(it, v) {
+    if (it.kind === "enum") { const i = menuIdx(it, v); return String(i >= 0 && it.options[i] !== undefined ? it.options[i] : v); }
+    return v + (it.unit ? " " + it.unit : "");
+  }
+  function menuTrack(it, value) {
+    menuUntrack(it.num);
+    const t = { it, value, seen: undefined, timer: 0 };
+    t.timer = setTimeout(() => {
+      if (menuSent[it.num] !== t) return;
+      delete menuSent[it.num];
+      if (pendingMenu && pendingMenu.it.num === it.num) pendingMenu = null;
+      if (t.seen === undefined) { menuStat(it.num, "bad", "No answer from the radio, not confirmed"); revertMenuItem(it); }
+      else {                                     // the control shows what the radio holds, focused or not
+        menuStat(it.num, "bad", "The radio kept " + menuShow(it, t.seen));
+        const row = document.querySelector(`.menu-item[data-num="${it.num}"]`);
+        if (row) applyMenuValue(it, row, t.seen, true);
+      }
+    }, MENU_WAIT_MS);
+    menuSent[it.num] = t;
+    menuStat(it.num, "pending", "Sending to the radio…");
+  }
+  function menuUntrack(num) {
+    const t = menuSent[num];
+    if (t) { clearTimeout(t.timer); delete menuSent[num]; }
+  }
+  function menuHeard(num, got) {                 // a read-back for an item with a change on its way
+    const t = menuSent[num]; if (!t) return;
+    if (menuSame(t.it, t.value, got)) { menuUntrack(num); menuStat(num, "ok", "Saved on the radio"); }
+    else t.seen = got;
+  }
+  function menuStat(num, kind, text) {
+    const row = document.querySelector(`.menu-item[data-num="${num}"]`);
+    const st = row && row.querySelector('[data-role="stat"]');
+    clearTimeout(menuStatTimers[num]);
+    if (!st) return;
+    st.textContent = text; st.className = "mi-stat " + kind; st.hidden = false;
+    if (kind === "ok") menuStatTimers[num] = setTimeout(() => { st.hidden = true; }, 6000);
   }
   // A denied menu_write: the server asks for a confirm we did not send (its encoder decided the
   // value is TOT=OFF / an RTS-DTR route) -> ask and resend once; anything else -> repaint the item.
@@ -2144,6 +2206,7 @@
     else if (state.connected) send({ action: "menu_read", num: it.num });  // none cached -> ask the radio
   }
   function onMenuReconnect() {
+    for (const n in menuSent) { menuUntrack(+n); menuStat(+n, "bad", "Connection dropped, not confirmed"); }
     menuCache = {};                                                   // stale values from the old session
     readOpenMenuGroups();
   }
@@ -2161,23 +2224,23 @@
   function updateMenu(values) {
     menuRetried = false;                         // the queue is serving again
     if (pendingMenu && String(pendingMenu.it.num) in values) pendingMenu = null;
-    for (const k in values) { menuCache[+k] = values[k]; refreshMenuItem(+k); }
+    for (const k in values) { menuCache[+k] = values[k]; refreshMenuItem(+k); menuHeard(+k, values[k]); }
   }
   function refreshMenuItem(num) {
     const it = menuItems[num]; if (!it || !(num in menuCache)) return;
     const row = document.querySelector(`.menu-item[data-num="${num}"]`);
     if (row) applyMenuValue(it, row, menuCache[num]);
   }
-  function applyMenuValue(it, row, value) {
+  function applyMenuValue(it, row, value, force) {
     const inp = row.querySelector('[data-role="input"]'), valEl = row.querySelector('[data-role="val"]');
     if (it.readonly) { if (valEl) valEl.textContent = value; return; }
     if (it.kind === "enum") {
-      if (inp && document.activeElement !== inp) {
+      if (inp && (force || document.activeElement !== inp)) {
         const idx = (typeof value === "number") ? value : it.options.indexOf(value);
         if (idx >= 0) inp.value = idx;
       }
     } else {
-      if (inp && document.activeElement !== inp) inp.value = value;
+      if (inp && (force || document.activeElement !== inp)) inp.value = value;
       if (valEl) valEl.textContent = value + (it.unit ? " " + it.unit : "");
     }
   }

@@ -816,7 +816,9 @@ class YaesuSimTransport(Transport):
                 body = f"{wn:03d}" + body[3:]
             num = it = None
             for w in (4, 3):
-                if len(body) >= w and body[:w].isdigit() and int(body[:w]) in self._menu_index:
+                # the item's own width only: "EX0063;" is menu 006 = 3, not a read of 063
+                if (len(body) >= w and body[:w].isdigit() and int(body[:w]) in self._menu_index
+                        and getattr(self._menu_index[int(body[:w])], "ex_width", 3) == w):
                     num, it = int(body[:w]), self._menu_index[int(body[:w])]
                     field = body[w:]
                     break

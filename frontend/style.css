@@ -851,9 +851,9 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
 .menu-gbody.hide{display:none}
 .menu-item{display:flex;flex-direction:column;gap:3px;padding:5px 0;border-top:1px solid var(--border)}
 @container (min-width:300px){                                /* the name on the left, its control on the right */
-  .menu-item{flex-direction:row;align-items:center;gap:8px}
+  .menu-item{flex-direction:row;flex-wrap:wrap;align-items:center;gap:3px 8px}
   .menu-item>.mi-name{flex:0 1 46%;min-width:0;flex-wrap:wrap}
-  .menu-item>.mi-ctl,.menu-item>.mi-ro{flex:1 1 54%;min-width:0}
+  .menu-item>.mi-ctl,.menu-item>.mi-ro{flex:1 1 calc(54% - 8px);min-width:0}   /* the gap: it wraps now */
 }
 .menu-item:first-child{border-top:none}
 .mi-name{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--txt)}
@@ -868,6 +868,10 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
 .mi-admin{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:9px;color:var(--txt-dim);letter-spacing:.04em;text-transform:uppercase}
 .mi-lock{width:10px;height:10px;flex:0 0 auto}
 .menu-item.locked .mi-ctl{opacity:.55}
+.mi-stat{font-size:10px;line-height:1.3;color:var(--txt-dim);text-align:right}
+.menu-item>.mi-stat{flex:1 0 100%}                         /* its own line under the control */
+.mi-stat.ok{color:var(--accent)}
+.mi-stat.bad{color:var(--warn-hi)}
 
 /* ---- tooltips ---- */
 /* band-plan overlay tooltip */
