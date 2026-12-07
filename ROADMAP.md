@@ -330,8 +330,10 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   run the antenna with the mic up / down presses while reading the SWR, stop at the dip under 2:1, then unkey
   and put the mode and power back; the antenna's position is kept by motor time, like the radio does, and it
   drives it all the way in first when that isn't known. Bounded transmit time, STOP unkeys at once, a minute's
-  rest between tunes. Waiting on the operator's measurements (full retract and extend times, how often to
-  repeat a press, which way UP moves it, the SWR reading at 2:1) before it is turned on in the FT‑991A profile.
+  rest between tunes. Measured on the operator's radio 2026‑12‑07: about 35 s end to end each way, DN
+  lengthens, the radio ends a tune around raw 39‑83 (about 1.8 on its bar). Still off: whether a held key
+  (repeated presses) runs the motor at the radio's tune speed is not yet checked, and TeleRig's position
+  keeping depends on it. The ATAS keys now repeat while held, and their labels say UP shortens, DN lengthens.
 - **TBW on a Yaesu.** The TX tab's TBW keys did nothing on the FT‑991A and FT‑891; they are now the radio's
   own SSB TX BPF choices (100‑3000 to 400‑2600), and the lit one is the radio's answer.
 

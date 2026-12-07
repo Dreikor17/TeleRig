@@ -389,6 +389,7 @@ class RadioProfile:
             "hi_swr_raw": self.hi_swr_raw,
             "atas_cat_tune": self.atas_cat_tune,
             "atas_auto_ready": self.atas_auto.ready(),
+            "atas_press_s": self.atas_auto.press_s or 0.1,   # the ATAS keys repeat this often while held
             "screen": self.screen,
             "transports": asdict(self.transports) if self.transports else None,
             "capabilities": asdict(self.capabilities) if self.capabilities else None,
@@ -590,6 +591,12 @@ FT991A = RadioProfile(
     notch_width_menu=116,           # 116 IF NOTCH WIDTH: 0 NARROW / 1 WIDE (CAT reference p8)
     # 062 DATA MODE (PSK / OTHERS), 063 PSK TONE, 064 OTHER DISP, 065 OTHER SHIFT: the data filter's place
     data_menus={"mode": 62, "tone": 63, "disp": 64, "shift": 65},
+    # TeleRig's own ATAS tune, measured on the operator's radio 2026-12-07 with the radio's own tune at 5 W
+    # FM (logger): 7.000 -> 6 m (the bottom) keyed 34.8 s, 6 m -> 7.000 (the top) 34.5 s; the radio ended
+    # tunes at raw 39 (6 m) and 77 (40 m), both about 1.8 on its bar, and accepted 77-83 without moving.
+    # DN lengthens (lower frequencies). One CAT press moves it a little; press_s 0.1 (a held key) is NOT yet
+    # checked against the radio's tune speed, so it stays off (enabled=False).
+    atas_auto=AtasAuto(retract_s=35.0, extend_s=35.0, press_s=0.1, up_lengthens=False, swr_good_raw=85),
     default_freq=14_074_000,
     steps=[(10, "10 Hz"), (100, "100 Hz"), (1000, "1 kHz"), (2500, "2.5 kHz"),
            (5000, "5 kHz"), (10000, "10 kHz"), (25000, "25 kHz")],

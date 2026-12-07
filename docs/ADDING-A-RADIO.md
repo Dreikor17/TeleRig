@@ -253,7 +253,10 @@ this list whenever a radio turns up something new.
   radio keeps it (the operator, 2026‑12‑04: after power‑up its first tune runs the antenna all the way in, then
   it knows which way to go for each frequency; 40 m is all the way out). Not known (after connect, a hand step,
   a transmission from the radio itself, its TX answer 2): the tune homes first, all the way in for
-  `retract_s × home_margin`, keyed (the radio homes without transmitting; TeleRig can't). Bounded: at most
+  `retract_s × home_margin`, keyed (TeleRig can't move it unkeyed). The FT‑991A remembers the antenna's place
+  across a power‑off: after a restart its TUNE on a band it had tuned just checks the SWR (a 0.7 s carrier,
+  one beep) and moves nothing, so time a full travel with the radio's own tune between 6 m (the bottom) and
+  40 m (the top) instead of waiting for it to home (2026‑12‑07: 34.8 s in, 34.5 s out). Bounded: at most
   `tx_budget()` on the air (homing + one sweep each way, never past `max_tx_s` = 110 s, inside PTT_TIMEOUT), the
   poll's stuck‑TX failsafe armed just past it, the arbiter's claim cap a few seconds past that; STOP, a drop, a
   disconnect, the radio itself going back to receive end it with the key up; `cooldown_s` between tunes (policy

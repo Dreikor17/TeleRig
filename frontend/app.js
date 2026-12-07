@@ -1056,6 +1056,30 @@
   }
 
   // ---- button delegation ----
+  // The ATAS keys, like the mic's UP / DWN: a tap is one step, a held key repeats (the profile's press_s,
+  // the rate TeleRig's own tune presses at) until it is let go. The radio moves the antenna only while it
+  // transmits, and the server acts only while keyed, so a held key never keys or moves anything by itself.
+  function atasStepOnce(dir) {
+    send({ action: "atas_step", dir: dir });
+    if ((state.meter || "S") !== "SWR") send({ action: "set_meter", meter: "SWR" });   // watch SWR while tuning
+  }
+  let atasTimer = 0;
+  function atasRelease() { if (atasTimer) { clearInterval(atasTimer); atasTimer = 0; } }
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest('[data-act="atas_step"]');
+    if (!b || e.button !== 0 || !TR.can("operate") || b.disabled) return;
+    atasRelease();
+    const dir = +b.dataset.dir;
+    atasStepOnce(dir);
+    const ms = Math.max(50, Math.min(500, 1000 * (+(currentRadio && currentRadio.atas_press_s) || 0.1)));
+    atasTimer = setInterval(() => {
+      if (!state.ptt || !state.connected) { atasRelease(); return; }
+      send({ action: "atas_step", dir: dir });
+    }, ms);
+  });
+  ["pointerup", "pointercancel", "blur"].forEach(ev => window.addEventListener(ev, atasRelease));
+  document.addEventListener("pointerout", (e) => { if (e.target.closest && e.target.closest('[data-act="atas_step"]')) atasRelease(); });
+  document.addEventListener("visibilitychange", atasRelease);
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
@@ -1104,8 +1128,8 @@
     else if (act === "mem_recall") { const ch = Math.max(1, Math.min(99, +($("memCh") || {}).value || 1)); send({ action: "mem_recall", ch }); }
     else if (act === "mem_to_vfo") send({ action: "mem_to_vfo" });
     else if (act === "atas_step") {                    // ATAS motor step (only acts while keyed)
-      send({ action: "atas_step", dir: +b.dataset.dir });
-      if ((state.meter || "S") !== "SWR") send({ action: "set_meter", meter: "SWR" });   // watch SWR while tuning
+      if (e.detail !== 0) return;                    // a mouse / touch press: atasHold below sent it
+      atasStepOnce(+b.dataset.dir);                  // the keyboard (Enter / Space): one step
     }
     else if (act === "scope_mode") send({ action: "scope_mode", center: b.dataset.center === "1" });
   });
