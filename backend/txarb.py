@@ -26,6 +26,9 @@ Rules (see the table in §2.13):
     The handler's failsafe gets the same hold (set_ptt(True, hold=...)), clamped again by the
     handler itself. A picture that doesn't fit the radio starts nothing (`failed`); a picture claim
     added to a session already under way is a plain ptt claim on that session's clock.
+  * One FT8 slot (a ptt claim with args {"ft8": True}, from the page's FT8 Send: frontend/ft8-tx.js)
+    likewise starts a session held for that slot only (backend/ft8tx.py CAP_S, 16.5 s), at most the
+    radio's ptt_hold_max; the policy refuses one outside USB / DATA-USB or an amateur band first.
   * The owner's socket closing or being kicked (the server's kick hook; the watchdog checks it
     too), or 6 s without tx_hb from the owner, releases (I5, I7). A kicked connection's tx_hb is
     ignored. A connection may carry its own limit in `hb_timeout` (a bridge client: every command
@@ -50,7 +53,7 @@ import inspect
 import time
 from typing import Any, Callable, Optional
 
-from . import sstv
+from . import ft8tx, sstv
 from .radio import PTT_TIMEOUT, cw_duration, ptt_hold_max
 
 EXTERNAL = -1
@@ -192,6 +195,11 @@ class TxArbiter:
     def _ptt_hold(self, args: Optional[dict]) -> Optional[float]:
         """One SSTV picture's TX limit (args {"sstv": mode id}): sstv.cap_s against the radio's
         ptt_hold_max. None for a plain ptt claim, or a picture that doesn't fit the radio."""
+        if (args or {}).get("ft8") is True:        # one FT8 slot (backend/ft8tx.py)
+            try:
+                return ft8tx.cap_s(self._hold_max())
+            except Exception:
+                return None
         mode = (args or {}).get("sstv")
         if mode is None:
             return None
@@ -281,7 +289,8 @@ class TxArbiter:
             self.ext_pending_since = self.ext_false_since = None
             conn.last_hb = now
             self.tx_session = {"user": conn.user, "conn": conn.id, "ip": getattr(conn, "ip", None),
-                               "kind": "sstv" if hold is not None else k, "radio": st.get("radio"),
+                               "kind": ("ft8" if (args or {}).get("ft8") else "sstv") if hold is not None else k,
+                               "radio": st.get("radio"),
                                "freq": st.get("freq"), "mode": st.get("mode_name")}
             try:
                 self._start_primitive(k, args, hold)
@@ -561,8 +570,8 @@ class TxArbiter:
             self.force_release("disconnect")
             return
         if (self.claims & {"ptt", "vox"}) and now >= self.session_start + self.session_max:
-            picture = (self.tx_session or {}).get("kind") == "sstv"
-            self.force_release("timeout", claim="sstv" if picture else None)   # tx_revoked names the limit
+            kind = (self.tx_session or {}).get("kind")
+            self.force_release("timeout", claim=kind if kind in ("sstv", "ft8") else None)   # tx_revoked names the limit
             return
         expired = [k for k in ("cw", "tune")
                    if k in self.claims and now >= self.claim_cap.get(k, float("inf"))]

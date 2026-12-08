@@ -270,6 +270,7 @@
       heartbeat: "Transmission ended — the link to the server stalled.",
       timeout: m.claim === "cw" ? "CW stopped — the message ran past its time limit."
              : m.claim === "sstv" ? "Transmission ended — the picture ran past its time limit."
+             : m.claim === "ft8" ? "Transmission ended — the FT8 slot ran past its time limit."
                                   : "Transmission ended — the 120 s limit was reached.",
       radio_change: "Transmission ended — the radio was switched" + by + ".",
       radio_disconnect: "Transmission ended — the radio was disconnected" + by + ".",
@@ -348,8 +349,9 @@
     not_connected: "Connect a radio first.",
     connecting: "The radio is switching — try again in a moment.",
     unsupported: "This radio doesn't support that.",
-    atas_tune: "TeleRig can't start the ATAS's tune on this radio: press TUNE on the radio, or tune it by hand with PTT and the ATAS keys.",
+    atas_tune: "TeleRig can't start the ATAS's tune on this radio: press TUNE on the radio, or tune it by hand with PTT and the handset's UP / DWN keys.",
     atas_wait: "The ATAS motor rests a minute between tunes. Press TUNE again shortly.",
+    out_of_band: "Not sent: FT8 goes out only in USB or DATA-USB, inside an amateur band.",
     critical_admin: "Only an admin can change this setting.",
     rate_limited: "Too many commands — slow down a little.",
     not_owner: "Key PTT first — this works only while you transmit.",
@@ -592,8 +594,9 @@
     $("attBtn").classList.toggle("on", (s.att || 0) > 0);
     $("lockBtn").classList.toggle("on", !!s.lock);
     { const tb = $("tunerBtn"); if (tb) tb.classList.toggle("on", (s.tuner || 0) > 0); }
-    // ATAS manual-tune controls next to PTT: shown only when TUNER SELECT = ATAS (value 3)
-    { const at = $("atasTune"); if (at) at.hidden = (s.tuner_select !== 3);
+    // ATAS manual-tune controls next to PTT: shown only when TUNER SELECT = ATAS (value 3) and the radio's CAT
+    // moves the ATAS while keyed (profile atas_step_cat; the FT-991A refuses UP; / DN; then, so none there)
+    { const at = $("atasTune"); if (at) at.hidden = (s.tuner_select !== 3) || !(currentRadio && currentRadio.atas_step_cat);
       const ah = $("atasHint"); if (ah) ah.textContent = s.ptt ? "tuning · watch SWR" : "key PTT · watch SWR";
       const tuning = s.tuner_select === 3 && !!s.ptt;
       at && at.querySelectorAll(".atas-btn").forEach(b => b.classList.toggle("armed", tuning)); }

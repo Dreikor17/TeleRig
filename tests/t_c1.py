@@ -40,7 +40,8 @@ def c1_ui_fixes_in_node_vm(ctx):
     eq(r.returncode, 0, f"c1_ui_test.js: {r.stdout}{r.stderr}")
     check("ALL PASS" in r.stdout, f"c1_ui_test.js output: {r.stdout}")
     for f in ("account.js", "admin.js", "app.js", "tr.js", "waterfall.js", "cwtool.js", "layout.js", "bridge.js",
-              "device.js", "recorder.js", "callfreqs.js", "spots.js", "sstv.js", "sstv-tx.js", "ft8-decode.js", "ft8.js", "rtty.js", "digital.js"):
+              "device.js", "recorder.js", "callfreqs.js", "spots.js", "sstv.js", "sstv-tx.js", "ft8-decode.js", "ft8-encode.js", "ft8.js", "ft8-tx.js", "rtty.js", "digital.js",
+              "logbook.js"):
         rr = subprocess.run(["node", "--check", str(FRONT / f)], capture_output=True, text=True, timeout=60)
         eq(rr.returncode, 0, f"node --check {f}: {rr.stderr}")
 
@@ -661,6 +662,30 @@ def sstv_transmit_in_node_vm(ctx):
 
 
 @test("unit")
+def ft8_transmit_static(ctx):
+    """ft8-tx.js (FT8 contacts, operator-started, one ptt claim per slot) and logbook.js, read as text: the
+    only radio action is ptt, claimed in one place and naming FT8; the TX watchdog and the slot's late limit
+    are there; neither parses text as HTML or opens a socket; the logbook talks only to /api/me/log; the
+    encoder carries ft8_lib's origin. The sequence itself was checked in a browser against fake radio
+    objects (no radio, no server)."""
+    js = _strip_comments(_read("ft8-tx.js"))
+    for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "eval(", "new Function", "WebSocket", "fetch(", "XMLHttpRequest"):
+        check(bad not in js, f"ft8-tx.js never uses {bad}")
+    eq(sorted(set(re.findall(r'action: "([a-z_]+)"', js))), ["ptt"], "ft8-tx.js sends no radio action but ptt")
+    eq(js.count('action: "ptt", tx: true'), 1, "ft8-tx.js claims ptt in one place only")
+    check('action: "ptt", tx: true, ft8: true' in js, "ft8-tx.js's claim names FT8")
+    check("WATCHDOG = 10" in js and "sinceClick >= WATCHDOG" in js, "ft8-tx.js stops after 10 transmissions without a click")
+    check("LATE_MS = 1500" in js, "ft8-tx.js skips a slot granted more than 1.5 s late")
+    lb = _strip_comments(_read("logbook.js"))
+    for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "eval(", "new Function", "WebSocket", ".send("):
+        check(bad not in lb, f"logbook.js never uses {bad}")
+    check(not re.search(r'action:\s*"', lb), "logbook.js sends no radio action")
+    eq(sorted(set(re.findall(r'"(/api/[a-z/._]+)', lb))), ["/api/me/log"], "logbook.js talks to /api/me/log only")
+    enc = _read("ft8-encode.js")
+    check("Kārlis Goba" in enc and "MIT" in enc, "ft8-encode.js names ft8_lib and its MIT licence")
+
+
+@test("unit")
 def digital_modes_window_in_node_vm(ctx):
     """The Modem window (digital.js; the tile id stays "sstv"): CW, RTTY, FT8 and SSTV, one mode shown, every
     decoder listening, a dot for news in a hidden mode, no other mode while a picture or a CW message goes
@@ -697,7 +722,7 @@ def digital_modes_window_in_node_vm(ctx):
                  'id="th-sstv">MODEM<'):
         check(must in html, f"index.html: {must}")
     keys = re.findall(r'class="dm-mode[^"]*" id="dm(\w+)"', html)
-    eq(keys, ["Cw", "Rtty", "Ft8", "Sstv"], "the mode keys: CW, RTTY, FT8, SSTV")
+    eq(keys, ["Cw", "Rtty", "Ft8", "Sstv", "Log"], "the mode keys: CW, RTTY, FT8, SSTV, LOG")
     check('gs-id="cw"' not in html and 'id="cwClose"' not in html, "the CW panel and its close button are gone")
     # receive audio off: one line under the keys, with the key that turns RX on (the tools' own lines are empty then)
     check(re.search(r'<div class="dm-rx" id="dmRx" hidden>\s*<span>[^<]+</span>\s*'

@@ -13,7 +13,8 @@
  * messages, and FT8 marks the messages that name it. tr:call {call} when it changes.
  *
  * While this page sends (an SSTV picture, a CW message) the window stays on that mode and the others
- * can't be shown: its STOP stays in view. RTTY and FT8 receive only; SSTV's Send tab is sstv-tx.js's own
+ * can't be shown: its STOP stays in view. The same while FT8 is making a contact (ft8-tx.js, between its
+ * slots too). RTTY receives only; FT8's Call / CQ are ft8-tx.js's, SSTV's Send tab is sstv-tx.js's own
  * and CW's TX cwtool.js's, both on the PTT rules.
  *
  * tr:modem {mode}: a mode came into view: the page opened on it, the window came onto the grid showing
@@ -34,17 +35,18 @@
   "use strict";
   if (typeof document === "undefined") return;
   const $ = (id) => document.getElementById(id);
-  const MODES = ["cw", "rtty", "ft8", "sstv"];             // the keys' order; the first is the default
-  const keys = { cw: $("dmCw"), rtty: $("dmRtty"), ft8: $("dmFt8"), sstv: $("dmSstv") };
-  const panes = { cw: $("dmPaneCw"), rtty: $("dmPaneRtty"), ft8: $("dmPaneFt8"), sstv: $("dmPaneSstv") };
+  const MODES = ["cw", "rtty", "ft8", "sstv", "log"];      // the keys' order; the first is the default (LOG: logbook.js)
+  const keys = { cw: $("dmCw"), rtty: $("dmRtty"), ft8: $("dmFt8"), sstv: $("dmSstv"), log: $("dmLog") };
+  const panes = { cw: $("dmPaneCw"), rtty: $("dmPaneRtty"), ft8: $("dmPaneFt8"), sstv: $("dmPaneSstv"), log: $("dmPaneLog") };
   if (MODES.some((m) => !keys[m] || !panes[m])) return;
   const tile = panes.sstv.closest(".grid-stack-item");
   const KEY = "telerig.digital.mode";
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) {} return null; };
   // a transmission from this page: the mode sending it (its STOP), or null
   const busy = (o) => { try { return !!(o && typeof o.busy === "function" && o.busy()); } catch (_) { return false; } };
-  const sending = () => (busy(window.SstvTx) ? "sstv" : busy(window.CwPanel) ? "cw" : null);
-  const WAIT = { sstv: "A picture is being sent: STOP it first", cw: "CW is being sent: STOP it first" };
+  const sending = () => (busy(window.SstvTx) ? "sstv" : busy(window.CwPanel) ? "cw" : busy(window.Ft8Tx) ? "ft8" : null);
+  const WAIT = { sstv: "A picture is being sent: STOP it first", cw: "CW is being sent: STOP it first",
+                 ft8: "FT8 is sending: STOP it first" };
   let cur = MODES.includes(ls(KEY)) ? ls(KEY) : MODES[0];
   const onGrid = () => !!(tile && tile.parentElement && tile.parentElement.id === "grid");
   let viewed = null, wasOnGrid = false;                   // the mode last announced in view; the window then on the grid

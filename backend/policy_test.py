@@ -417,7 +417,8 @@ C("restricted_ok routes", sorted(p for p, pol in pols.items() if pol.restricted_
   ["GET /change-password", "POST /api/logout", "POST /api/me/password"])
 C("operator routes (incl. HTTP STOP, AR-15, and the operator's own memories)",
   sorted(p for p, pol in pols.items() if pol.min_role == "operator"),
-  ["DELETE /api/me/memories", "GET /api/me/memories", "GET /api/ports", "POST /api/connect", "POST /api/disconnect",
+  ["DELETE /api/me/log", "DELETE /api/me/memories", "GET /api/me/log", "GET /api/me/log.adi", "GET /api/me/memories",
+   "GET /api/ports", "POST /api/connect", "POST /api/disconnect", "POST /api/me/log",
    "POST /api/me/memories", "POST /api/me/memories/presets", "POST /api/tx_stop"])
 ADMIN_ROUTES = {   # §2.17: (sudo, local)
     "POST /api/admin/reauth": (False, False), "GET /api/admin/users": (False, False),

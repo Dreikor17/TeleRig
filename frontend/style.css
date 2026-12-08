@@ -683,7 +683,7 @@ button.spot:hover{background:var(--key-hi);border-color:var(--border-strong)}
    the same way (2026-11-22: its tabs and mode menu used to scroll away with a tall picture): the picture
    takes the room left. ---- */
 .tile-digital>.tile-fit{display:flex;flex-direction:column;height:100%}
-.dm-modes{display:grid;grid-template-columns:repeat(4,1fr);flex:none;margin:0 0 8px;border:1px solid var(--border);border-radius:var(--r-ctl);overflow:hidden}
+.dm-modes{display:grid;grid-template-columns:repeat(5,1fr);flex:none;margin:0 0 8px;border:1px solid var(--border);border-radius:var(--r-ctl);overflow:hidden}
 .dm-mode{appearance:none;position:relative;background:var(--key);border:0;border-left:1px solid var(--border);padding:6px 0 5px;
   font:700 11px/1 var(--font-ui);letter-spacing:.06em;color:var(--txt-dim);cursor:pointer}
 .dm-mode:first-child{border-left:0}
@@ -692,7 +692,7 @@ button.spot:hover{background:var(--key-hi);border-color:var(--border-strong)}
 .dm-mode[disabled]{opacity:.45;cursor:not-allowed}
 .dm-mode:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .dm-mode.news::after{content:"";position:absolute;top:4px;right:6px;width:5px;height:5px;border-radius:50%;background:var(--warn)}  /* news while hidden */
-#dmPaneCw:not([hidden]),#dmPaneRtty:not([hidden]),#dmPaneFt8:not([hidden]){display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#dmPaneCw:not([hidden]),#dmPaneRtty:not([hidden]),#dmPaneFt8:not([hidden]),#dmPaneLog:not([hidden]){display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 /* SSTV: Receive / Send, the mode menu, the status and the pictures received stay put (on Send: the keys and
    the text over the picture, the level, Send and the note under it); the picture takes the room left, all of
    it in view: scaled to fit, with black bars beside or under it */
@@ -740,6 +740,49 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
 .ft8-head .msg{display:flex;justify-content:space-between;gap:8px;min-width:0}   /* "Message", then the callsign that is marked */
 .ft8-head .ft8-me{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ft8-head .ft8-me.on{color:var(--warn-hi);font-weight:700}
+/* FT8 sending (ft8-tx.js): the station, Call and CQ, the message sent next, the status, the settings folded */
+.ft8-list .ft8-row:not(.tx){cursor:pointer}
+.ft8-list .ft8-row:not(.tx):hover .msg{text-decoration:underline}
+.ft8-row.picked{background:rgba(255,255,255,.07);border-radius:3px}
+.ft8-row.tx .db,.ft8-row.tx .msg{color:var(--tx-solid);font-weight:700}   /* a message this station sent */
+.ft8-tx{flex:none;margin-top:6px}
+.ft8-tx .dm-bar+.dm-bar{margin-top:5px}
+.ft8-dx{flex:1 1 90px;min-width:0;font-size:12px;padding:4px 8px;text-transform:uppercase}
+.ft8-dx::placeholder{text-transform:none}
+.key.sm.ft8-go{flex:none;min-width:52px;font-weight:700;border-color:var(--warn);color:var(--warn-hi);background:var(--warn-tint)}
+.key.sm.ft8-go:hover:not([disabled]){background:var(--warn);color:#1a1205}
+.key.sm.ft8-go[disabled]{opacity:.45;cursor:not-allowed;border-color:var(--border);color:var(--txt-dim);background:none}
+.key.sm.ft8-go.stop{background:var(--key);border-color:var(--tx-solid);color:var(--tx-solid)}
+.key.sm.ft8-go.on{background:var(--tx-solid);border-color:var(--tx-solid);color:#fff;box-shadow:0 0 12px rgba(239,68,68,.6);animation:cwtxpulse 1s ease-in-out infinite}
+.ft8-next-bar select{font:12px var(--font-ui);font-variant-numeric:tabular-nums}
+.ft8-tx-status{margin:5px 0 4px}
+.ft8-set{font-size:11px;color:var(--txt-dim)}
+.ft8-set>summary{cursor:pointer;user-select:none}
+.ft8-set-grid{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:6px}
+.ft8-set-grid label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.ft8-set-grid input[type=text]{width:7ch;font-size:12px;padding:3px 6px;text-transform:uppercase}
+.ft8-set-grid input[type=number]{width:10ch;font-size:12px;padding:3px 6px}
+.ft8-set-grid select{font-size:11px;padding:3px 5px}
+.ft8-set-grid .ft8-level{flex:1 1 160px}
+.ft8-set-grid .dm-check{margin-right:0}
+.grid-stack-item.ft8-on-air .tile{border-color:var(--tx-solid);box-shadow:0 0 0 1px var(--tx-solid)}   /* this panel is keying the radio */
+/* the logbook (logbook.js): the count, Add and ADIF; the form folds open under them; the list scrolls */
+.log-count{margin-right:auto;font-size:11px;color:var(--txt-dim);white-space:nowrap}
+.log-form{flex:none;margin:6px 0 0;padding:7px 8px;border:1px solid var(--border);border-radius:var(--r-ctl);background:var(--surface-2)}
+.log-form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px 10px}
+.log-form-grid label{display:flex;flex-direction:column;gap:2px;font-size:10px;color:var(--txt-faint)}
+.log-form-grid input,.log-form-grid select{min-width:0;font-size:12px;padding:3px 6px}
+.log-form-grid .log-wide{grid-column:1/-1}
+.log-form-keys{margin-top:7px}
+.log-err{margin-right:auto;font-size:11px;color:var(--warn-hi)}
+.log-list{margin-top:6px}
+.log-row{display:grid;grid-template-columns:16ch minmax(7ch,1fr) 9ch 9ch 7ch auto;column-gap:1ch;align-items:center;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+.log-row>span{overflow:hidden;text-overflow:ellipsis}
+.log-row .t,.log-row .b,.log-row .r{color:var(--tft-digit-dim)}
+.log-row .c{font-weight:700}
+.log-del{appearance:none;background:none;border:0;padding:0 4px;font:inherit;color:var(--txt-faint);cursor:pointer}
+.log-del:hover,.log-del:focus-visible{color:var(--warn-hi)}
 /* CW's quick messages: three keys and the operator's callsign, over the message field */
 .cw-quick .cw-call{flex:1 1 70px;min-width:0;font-size:12px;padding:4px 8px;text-transform:uppercase}
 .cw-quick .cw-call::placeholder{text-transform:none}
@@ -749,10 +792,12 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
    thumb-high, as the keys already are; on a touch screen a text field is in 16 px (iOS zooms the page
    into a smaller one) */
 @media (max-width:680px),(hover:none) and (pointer:coarse){
-  .dm-mode,.sstv-tab,.tile-digital select,.tile-digital .cw-send,.tile-digital .cw-wpm,.tile-digital .cw-call,.tile-digital .sstv-text{min-height:44px}
+  .dm-mode,.sstv-tab,.tile-digital select,.tile-digital .cw-send,.tile-digital .cw-wpm,.tile-digital .cw-call,.tile-digital .sstv-text,
+  .tile-digital .ft8-dx,.tile-digital .ft8-go,.tile-digital .log-form input{min-height:44px}
 }
 @media (hover:none) and (pointer:coarse){
-  .tile-digital .cw-send,.tile-digital .cw-wpm,.tile-digital .cw-call,.tile-digital .sstv-text{font-size:16px}
+  .tile-digital .cw-send,.tile-digital .cw-wpm,.tile-digital .cw-call,.tile-digital .sstv-text,.tile-digital .ft8-dx,
+  .tile-digital .ft8-set-grid input,.tile-digital .log-form input{font-size:16px}
 }
 
 /* ATAS manual-tune controls (shown next to PTT only when TUNER SELECT = ATAS) */
@@ -1150,7 +1195,7 @@ body:not([data-role="operator"]):not([data-role="admin"]) #bands .bandrow{opacit
 .tr-confirm.danger{border-color:var(--danger)}
 .tr-confirm-msg{flex:1 1 240px}
 @media (prefers-reduced-motion:reduce){
-  .toast,.onair-dot,.lb-spin,.key.sm.cw-tx.on,.key.sstv-send.on,body{transition:none!important;animation:none!important}
+  .toast,.onair-dot,.lb-spin,.key.sm.cw-tx.on,.key.sstv-send.on,.key.sm.ft8-go.on,body{transition:none!important;animation:none!important}
 }
 
 /* ===== responsive / touch ===== */

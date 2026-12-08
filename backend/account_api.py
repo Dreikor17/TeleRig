@@ -16,9 +16,9 @@ from urllib.parse import parse_qs
 
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
-from . import accounts, audit, auth, layout_store, memory_store
+from . import accounts, audit, auth, layout_store, log_store, memory_store
 from .policy import requires
 from .ratelimit import DIRECT_LOCAL, limiter
 from .store import StoreBusy, StoreError, console
@@ -508,6 +508,74 @@ async def api_me_memories_delete(request):
     if fail is not None:
         return fail
     return JSONResponse({"ok": True, **res}, headers=NO_STORE)
+
+
+# -- the logbook (backend/log_store.py) ----------------------------------------------------------------
+@requires("operator")
+async def api_me_log_get(request):
+    """{rev, total, qsos, max, log_error}: the caller's own logbook, the newest log_store.SERVE_MAX contacts,
+    newest first. Operators and admins (a viewer makes no contacts)."""
+    p = request.state.principal
+    data, bad = await run_in_threadpool(log_store.get, p.user)
+    return JSONResponse({**data, "max": log_store.MAX_QSOS, "log_error": bad}, headers=NO_STORE)
+
+
+@requires("operator")
+async def api_me_log_post(request):
+    """POST {qso: {call, on, hz, mode, ...}} -> {ok, rev, id, dup, qso}: one more contact (log_store.py);
+    the same call, band and mode within 10 minutes answers the one already there (dup). Bad values ->
+    400 {error:"invalid", field}; a full log -> 409 {error:"full"}; body > 4 KB -> 413."""
+    p = request.state.principal
+    body = await read_json(request, max_bytes=log_store.BODY_MAX)
+    if not isinstance(body, dict):
+        return body
+    for k in body:
+        if k != "qso":
+            key = log_store.key_name(k)
+            return err(400, "invalid", f"Unknown field {key!r}.", field=key)
+    res, fail = await _log_write(log_store.add, p.user, body.get("qso"))
+    if fail is not None:
+        return fail
+    return JSONResponse({"ok": True, **res}, headers=NO_STORE)
+
+
+@requires("operator")
+async def api_me_log_delete(request):
+    """DELETE ?id=<n> -> {ok, rev, deleted}: forget that contact (an id that is not there: deleted false)."""
+    p = request.state.principal
+    raw = request.query_params.get("id") or ""
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > 16:
+        return err(400, "invalid", "id must be a whole number.", field="id")
+    res, fail = await _log_write(log_store.delete, p.user, int(raw))
+    if fail is not None:
+        return fail
+    return JSONResponse({"ok": True, **res}, headers=NO_STORE)
+
+
+@requires("operator")
+async def api_me_log_adif(request):
+    """GET -> the caller's whole logbook as an ADIF file (a download: telerig-log-<UTC date>.adi)."""
+    import time as _time
+    from . import __version__
+    p = request.state.principal
+    qsos, _bad = await run_in_threadpool(log_store.all_qsos, p.user)
+    text = log_store.adif(qsos, __version__)
+    name = "telerig-log-" + _time.strftime("%Y%m%d-%H%M%SZ", _time.gmtime()) + ".adi"
+    return PlainTextResponse(text, headers={**NO_STORE, "Content-Disposition": f'attachment; filename="{name}"'})
+
+
+async def _log_write(fn, *a):
+    try:
+        return await run_in_threadpool(fn, *a), None
+    except log_store.LogInvalid as e:
+        return None, err(400, "invalid", e.message, field=e.field)
+    except log_store.LogFull as e:
+        return None, err(409, "full", e.message)
+    except StoreBusy:
+        return None, err(503, "store_busy", "The logbook is busy; try again.")
+    except (StoreError, OSError, ValueError) as e:
+        console(f"TeleRig: logbook write failed: {e!r}")
+        return None, err(500, "store_error", "The logbook could not be written; nothing changed.")
 
 
 @requires("viewer")

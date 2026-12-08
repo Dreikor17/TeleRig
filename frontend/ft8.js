@@ -1,6 +1,6 @@
 /* TeleRig FT8 receive (the digital window's FT8 tab): FT8 decoded in this browser from the radio's audio
  * (window.RadioAudio.tapPcm: 16 kHz mono, before the volume), a slot at a time. Receive only: nothing here
- * keys the radio or sends anything to it.
+ * keys the radio or sends anything to it (sending is ft8-tx.js's).
  *
  * The audio is kept for the last 40 s with the time each piece arrived (the earliest arrival over the last
  * few seconds anchors the sample clock to this computer's clock, so a late network packet doesn't move
@@ -20,8 +20,15 @@
  * is marked in the list, shows even under "CQ only", and the callsign stands at the end of the list's
  * headings; tr:call (the callsign changed) marks the list again.
  *
- * window.Ft8Panel = { summary(), feed(pcm, rate), text() } (the window; tests; text(): the list,
- * for the window's Copy key)
+ * For FT8 sending (ft8-tx.js), which needs a reply in time for the very next slot: while it asks for it
+ * (Ft8Tx.wantsEarly()), the slot under way is also decoded EARLY_S into it, from the audio heard so far
+ * (a message that arrives on time has ended by then). Each decoded slot, early or full, is announced as
+ * tr:ft8 {start, decodes, early}; nothing early goes into the list (the full decode lists it). A click on
+ * a row announces tr:ft8pick {text, freq, snr, start}. Ft8Panel.noteTx(start, text, hz) lists a message
+ * this page sent, and keeps that slot out of "nothing decoded".
+ *
+ * window.Ft8Panel = { summary(), feed(pcm, rate), text(), noteTx(start, text, hz) } (the window; tests;
+ * text(): the list, for the window's Copy key)
  */
 (function () {
   "use strict";
@@ -32,6 +39,7 @@
   if (!pane || !list || !status || !tile) return;
   const SLOT_MS = 15000, KEEP_S = 40, LATE_MS = 300, MIN_S = 10, MAX_ROWS = 400, ANCHOR_MS = 8000;
   const PRE_S = 3, POST_S = 3;                             // the window around a slot: a late or early message fits
+  const EARLY_MS = 13900, EARLY_MIN_S = 12;                // the early look: this far into the slot, with this much of it heard
   const RATE_S = 30, GAP_PCT = 2;                          // audio short of its time by over 2 % in 30 s: gaps
   const KEY_CQ = "telerig.ft8.cq";
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) {} return null; };
@@ -76,9 +84,24 @@
   }
 
   // ---- the slots ----
-  let done = 0, busy = false, lastSlot = null, lastCount = 0, lastDt = 0, note = "", empty = 0;
+  let done = 0, busy = false, lastSlot = null, lastCount = 0, lastDt = 0, note = "", empty = 0, earlyDone = 0;
+  const txSlots = new Set();                                // slots this page sent in (ft8-tx.js): no "nothing decoded"
+  const wantsEarly = () => { try { return !!(window.Ft8Tx && window.Ft8Tx.wantsEarly()); } catch (_) { return false; } };
+  function early(now) {                                     // the slot under way, from what has been heard of it
+    const start = Math.floor((now - EARLY_MS) / SLOT_MS) * SLOT_MS;
+    if (start <= earlyDone || now - start > SLOT_MS + 1000 || txSlots.has(start)) return false;
+    earlyDone = start;
+    const len = (PRE_S + 15 + POST_S) * rate, a = idxAt(start - PRE_S * 1000), b = Math.min(total, a + len);
+    const s0 = a + PRE_S * rate;
+    if (b - Math.max(s0, first) < EARLY_MIN_S * rate) return false;
+    const s = new Float32Array(len);
+    for (let i = Math.max(a, first); i < b; i++) s[i - a] = ring[i % ring.length];
+    decode(start, s, -PRE_S, true);
+    return true;
+  }
   function schedule(now) {
     if (busy || !ring || !anchors.length) return;
+    if (wantsEarly() && early(now)) return;
     // the newest slot whose window (PRE_S before it to POST_S after it) has ended
     const start = Math.floor((now - SLOT_MS - POST_S * 1000 - LATE_MS) / SLOT_MS) * SLOT_MS;
     if (start <= done) return;
@@ -99,10 +122,11 @@
     } catch (_) {}
     return "/static/ft8-decode.js";
   }
-  function decode(start, samples, t0) {
-    busy = true; note = "Decoding the " + hms(start) + " slot…"; render();
+  function decode(start, samples, t0, isEarly) {
+    busy = true;
+    if (!isEarly) { note = "Decoding the " + hms(start) + " slot…"; render(); }
     const id = ++seq;
-    jobs.set(id, start);
+    jobs.set(id, { start, early: !!isEarly });
     if (!worker && !workerBroken && typeof Worker === "function") {
       try {
         worker = new Worker(workerUrl());
@@ -118,13 +142,19 @@
       finish({ id, decodes, error });
     }, 0);
   }
+  const announce = (start, decodes, isEarly) => {
+    try { document.dispatchEvent(new CustomEvent("tr:ft8", { detail: { start, decodes, early: isEarly } })); } catch (_) {}
+  };
   function finish(m) {
-    const start = jobs.get(m.id);
+    const job = jobs.get(m.id);
     jobs.delete(m.id);
     busy = jobs.size > 0;
-    if (start === undefined) return;
+    if (job === undefined) return;
+    const start = job.start;
+    if (job.early) { if (!m.error && Array.isArray(m.decodes)) announce(start, m.decodes, true); return; }
     if (m.error || !Array.isArray(m.decodes)) { note = "The " + hms(start) + " slot could not be decoded."; render(); return; }
     show(start, m.decodes);
+    announce(start, m.decodes, false);
   }
 
   // ---- the list ----
@@ -154,6 +184,7 @@
     return n ? (n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2) : 0;
   }
   function show(start, decodes) {
+    if (txSlots.has(start) && !decodes.length) { render(); return; }   // this page was sending: nothing to hear
     lastSlot = start; lastCount = decodes.length;
     if (decodes.length) lastDt = medianDt(decodes);
     empty = decodes.length ? 0 : empty + 1;
@@ -170,6 +201,7 @@
       for (const d of decodes.slice().sort((a, b) => a.freq - b.freq)) {
         const r = document.createElement("div");
         r.className = "ft8-row" + (isCq(d.text) ? " cq" : "") + (names(d.text, me) ? " me" : "");
+        r.dataset.hz = String(d.freq); r.dataset.snr = String(d.snr); r.dataset.start = String(start);
         r.appendChild(cell("db", (d.snr > 0 ? "+" : "") + d.snr));
         r.appendChild(cell("dt", d.dt.toFixed(1)));
         r.appendChild(cell("hz", String(d.freq)));
@@ -191,6 +223,39 @@
     cqOnly.checked = ls(KEY_CQ) === "1";
     list.classList.toggle("cq-only", cqOnly.checked);
     cqOnly.addEventListener("change", () => { ls(KEY_CQ, cqOnly.checked ? "1" : "0"); list.classList.toggle("cq-only", cqOnly.checked); });
+  }
+  // a click on a message: ft8-tx.js may answer it (tr:ft8pick); a double click also starts sending
+  function pick(e, go) {
+    const r = e.target && e.target.closest ? e.target.closest(".ft8-row") : null;
+    if (!r || !r.dataset || !r.dataset.start || r.classList.contains("tx")) return;
+    const m = r.querySelector(".msg");
+    for (const x of list.querySelectorAll(".ft8-row.picked")) x.classList.remove("picked");
+    r.classList.add("picked");
+    try {
+      document.dispatchEvent(new CustomEvent("tr:ft8pick", { detail: { text: m ? m.textContent : "", freq: +r.dataset.hz,
+        snr: +r.dataset.snr, start: +r.dataset.start, go: !!go } }));
+    } catch (_) {}
+  }
+  list.addEventListener("click", (e) => pick(e, false));
+  list.addEventListener("dblclick", (e) => pick(e, true));
+  // a message this page sent, in the list under its slot (ft8-tx.js)
+  function noteTx(start, text, hz) {
+    txSlots.add(start);
+    if (txSlots.size > 64) txSlots.delete(txSlots.values().next().value);
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+    const sep = document.createElement("div");
+    sep.className = "ft8-slot";
+    sep.textContent = hms(start) + " UTC";
+    list.appendChild(sep);
+    const r = document.createElement("div");
+    r.className = "ft8-row tx";
+    r.appendChild(cell("db", "TX"));
+    r.appendChild(cell("dt", ""));
+    r.appendChild(cell("hz", String(hz)));
+    r.appendChild(cell("msg", text));
+    list.appendChild(r);
+    rows++;
+    if (atEnd) list.scrollTop = list.scrollHeight;
   }
   if (clearBtn) clearBtn.addEventListener("click", () => { while (list.firstChild) list.removeChild(list.firstChild); rows = 0; render(); });
   // FT8 is sent in USB: heard in USB, or in a data mode on USB (an Icom's DATA is USB with its switch on)
@@ -227,6 +292,7 @@
   window.Ft8Panel = {
     summary: () => (lastSlot === null ? "" : "FT8 " + lastCount + " at " + hms(lastSlot).slice(0, 5)),
     feed: (pcm, r) => { if (pcm && pcm.length && r > 0) feed(pcm, r); },
+    noteTx: (start, text, hz) => { if (typeof start === "number" && text) noteTx(start, String(text), Math.round(+hz) || 0); },
     // the list as it shows, as text: a line for each slot's time, then its messages (dB, DT, Hz and the
     // message, tab-separated); under "CQ only", only the rows that show
     text: () => {

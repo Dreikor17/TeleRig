@@ -263,6 +263,13 @@ this list whenever a radio turns up something new.
   `atas_wait`). `ready()` needs `enabled` and every measured value (`retract_s`, `extend_s`, `press_s`,
   `up_lengthens`, `swr_good_raw`), so a profile without them behaves as before. Tested on the simulator's ATAS
   model only (`backend/atas_auto_test.py`); every on‑air test is the operator's.
+- **The FT‑991A refuses UP / DN over CAT while keyed, so CAT can't move its ATAS at all.** Keyed with `TX1;`
+  it answers `?;` to `UP;` and `DN;` and the antenna doesn't move (the operator's timed test, run from the
+  radio's own computer, 2026‑12‑07; the handset's UP / DWN keys do move it then). So TeleRig's own ATAS tune
+  can't work there, and the page's ATAS keys are hidden (profile `atas_step_cat` False). A radio whose CAT
+  does step its ATAS while keyed gets `atas_step_cat=True`: test it the same way first (key, send `UP;`, watch
+  the ATAS indicator), because an answer of `?;` is easy to miss. Remote ATAS tuning on the FT‑991A would need
+  hardware on the mic jack's UP / DWN lines.
 - **A menu's choice numbers: check them against the radio's own screen.** The FT‑991A table had 072 DATA
   PORT SELECT and 077 FM PKT PORT SELECT as a reserved 0, 1 DATA, 2 USB; the radio is 0 DATA, 1 USB. Its menu
   showed USB while TeleRig labelled it DATA, and TeleRig's USB (2) was not taken: the Settings tab said "The

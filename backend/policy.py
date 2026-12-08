@@ -44,7 +44,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-from . import sstv
+from . import ft8tx, sstv
 
 ROLES = ("viewer", "operator", "admin")
 ROLE_RANK = {r: i for i, r in enumerate(ROLES)}
@@ -66,7 +66,8 @@ NEW_ACTIONS = frozenset({"tx_hb", "tx_stop", "rx_audio", "mic", "bridge_tx"})
 
 DENY_REASONS = ("role", "unknown_action", "not_connected", "connecting", "unsupported",
                 "critical_admin", "tot_off_confirm", "tx_route_confirm", "rate_limited",
-                "not_owner", "invalid", "too_large", "atas_tune", "atas_wait")   # atas_tune: TUNE with an ATAS no CAT command tunes
+                "not_owner", "invalid", "too_large", "atas_tune", "atas_wait",
+                "out_of_band")   # atas_tune: TUNE with an ATAS no CAT command tunes; out_of_band: FT8 outside a band
 
 # Server constants the validators share (kept here so policy has no server import).
 LEVEL_TARGETS = frozenset({"af", "rf", "sql", "rfpwr", "nr_level", "nb_level", "pbt1", "pbt2",
@@ -241,6 +242,10 @@ def _v_ptt(cmd, ctx):
         if out["tx"] is not True or type(v) is not str or v not in sstv.ON_AIR_S:
             raise Invalid("sstv")
         out["sstv"] = v
+    if "ft8" in cmd:             # one FT8 slot (frontend/ft8-tx.js): keyed for that slot only
+        if out["tx"] is not True or cmd["ft8"] is not True or "sstv" in out:
+            raise Invalid("ft8")
+        out["ft8"] = True
     return _flags(cmd, out, auto=True, seq=True)
 
 
@@ -472,6 +477,10 @@ def _k_checks(action: str, claim: str, conn, cmd: dict, ctx) -> Optional[Verdict
             from .radio import ptt_hold_max
             if not sstv.fits(cmd["sstv"], ptt_hold_max(prof)):
                 return deny(action, "unsupported", **_seq_extra(conn, cmd))
+        if "ft8" in cmd:         # FT8 only in USB / DATA-USB, with the dial and its audio inside an amateur band
+            f = st.get("tx_freq") or st.get("freq")
+            if not ft8tx.on_air_ok(prof, f, st.get("mode_name")):
+                return deny(action, "out_of_band", **_seq_extra(conn, cmd))
     elif claim == "tune":
         if not getattr(caps, "tuner", False):
             return deny(action, "unsupported", **_seq_extra(conn, cmd))
@@ -517,6 +526,8 @@ def _lock_k(action: str, claim: str, conn, cmd: dict, ctx) -> Verdict:
         args = {"text": cmd["text"], "wpm": cmd["wpm"]}
     elif claim == "ptt" and "sstv" in cmd:
         args = {"sstv": cmd["sstv"]}
+    elif claim == "ptt" and "ft8" in cmd:
+        args = {"ft8": True}
     else:
         args = None
     return Verdict("claim", action, cmd=cmd, extra={"claim": claim, "args": args, "seq": cmd.get("seq")})

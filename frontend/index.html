@@ -595,14 +595,17 @@
     </header>
     <!-- digital.js: the Modem window (its tile id stays "sstv", so saved layouts keep it): one mode shown, all of
          them listening. CW: cwtool.js (the neural decoder, the sidetone, CW TX on the PTT rules). RTTY: rtty.js.
-         FT8: ft8.js, its decoder ft8-decode.js in a worker. RTTY and FT8 decode only. SSTV: sstv.js decodes
-         pictures (Receive); sstv-tx.js sends one, operator-triggered, on the PTT rules (Send). -->
+         FT8: ft8.js, its decoder ft8-decode.js in a worker; ft8-tx.js makes contacts (Call / CQ, operator-started,
+         on the PTT rules, one claim per slot). RTTY decodes only. SSTV: sstv.js decodes pictures (Receive);
+         sstv-tx.js sends one, operator-triggered, on the PTT rules (Send). LOG: logbook.js, this account's
+         contacts (FT8 logs its own; any other by hand), ADIF export. -->
     <div class="tile-body tile-sstv tile-digital"><div class="tile-fit">
       <div class="dm-modes" role="tablist" aria-label="Mode">
         <button type="button" class="dm-mode on" id="dmCw" role="tab" aria-selected="true" aria-controls="dmPaneCw">CW</button>
         <button type="button" class="dm-mode" id="dmRtty" role="tab" aria-selected="false" aria-controls="dmPaneRtty" tabindex="-1">RTTY</button>
         <button type="button" class="dm-mode" id="dmFt8" role="tab" aria-selected="false" aria-controls="dmPaneFt8" tabindex="-1">FT8</button>
         <button type="button" class="dm-mode" id="dmSstv" role="tab" aria-selected="false" aria-controls="dmPaneSstv" tabindex="-1">SSTV</button>
+        <button type="button" class="dm-mode" id="dmLog" role="tab" aria-selected="false" aria-controls="dmPaneLog" tabindex="-1">LOG</button>
       </div>
       <!-- every mode decodes the radio's audio: while RX is off this says so, and its key turns RX on (the Audio
            panel's own RX key, pressed for the operator). A CW, FT8 or SSTV pick in the Spots panel shows that
@@ -711,8 +714,62 @@
         </div>
         <p class="dm-status" id="ft8Status" aria-live="polite"></p>
         <div class="ft8-row ft8-head" aria-hidden="true"><span class="db" title="Signal to noise, dB">dB</span><span class="dt" title="Time offset, seconds">DT</span><span class="hz" title="Audio frequency, Hz">Hz</span><span class="msg"><span>Message</span><span class="ft8-me" id="ft8Me"></span></span></div>
-        <div class="dm-screen ft8-list" id="ft8List" role="log" aria-live="off" aria-label="FT8 messages decoded: signal to noise in dB, time offset in seconds, audio frequency in Hz, message"></div>
-        <p class="dm-note">Receive only: for contacts, use WSJT-X through the bridge. Slots follow this computer's clock: keep it right to about a second.</p>
+        <div class="dm-screen ft8-list" id="ft8List" role="log" aria-live="off" aria-label="FT8 messages decoded: signal to noise in dB, time offset in seconds, audio frequency in Hz, message. Click one to answer it, double-click to call at once."></div>
+        <!-- sending (ft8-tx.js): a click on a message picks the station; Call starts calling it, CQ calls CQ; the
+             contact then runs itself, one message a slot, until RR73 / 73, STOP, or 10 transmissions without a
+             click -->
+        <div class="ft8-tx" id="ft8Tx">
+          <div class="dm-bar ft8-tx-bar">
+            <input type="text" class="ft8-dx" id="ft8Dx" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Their call"
+                   aria-label="The station to call" title="Click a message in the list to fill this in, or type a callsign">
+            <button type="button" class="key sm ft8-go" id="ft8Call" disabled title="Call this station: TeleRig answers each reply in the next slot until the contact is done">Call</button>
+            <button type="button" class="key sm ft8-go" id="ft8Cq" disabled title="Call CQ, and work the first station that answers">CQ</button>
+          </div>
+          <div class="dm-bar ft8-next-bar">
+            <select id="ft8Next" aria-label="The message sent next" title="The message sent next: it moves on by itself as the other station answers"></select>
+          </div>
+          <p class="dm-status ft8-tx-status" id="ft8TxStatus" aria-live="polite"></p>
+          <details class="ft8-set">
+            <summary>TX settings · <span id="ft8TxMe">—</span></summary>
+            <div class="ft8-set-grid">
+              <label>Grid <input type="text" id="ft8Grid" maxlength="8" autocomplete="off" spellcheck="false" placeholder="EN53" title="Your Maidenhead locator: the first 4 go out in CQ and calls"></label>
+              <label>TX audio <input type="number" id="ft8TxHz" min="200" max="2900" step="10" value="1500" title="Where in the passband this station sends, Hz (pick a quiet spot in the list's Hz column)"> Hz</label>
+              <label>CQ in <select id="ft8TxPeriod" title="Which slots CQ (and a call typed by hand) goes out in; a call picked from the list always goes opposite that station">
+                <option value="auto">the next slot</option><option value="0">:00 / :30</option><option value="1">:15 / :45</option></select></label>
+              <label class="dm-check"><input type="checkbox" id="ft8AutoLog" checked> Log each contact when it's done</label>
+              <label class="sl ft8-level" title="The audio level sent to the radio: set it so the ALC barely moves"><span>Level</span><input type="range" min="5" max="100" step="1" id="ft8TxLevel" value="50"><b class="sl-val" id="ft8TxLevelVal">50%</b></label>
+            </div>
+            <p class="dm-note">Your callsign is the one typed in CW. Slots follow this computer's clock: keep it right to about a second.</p>
+          </details>
+        </div>
+      </div>
+      <!-- the logbook (logbook.js): this account's contacts, kept on the TeleRig computer, newest first -->
+      <div id="dmPaneLog" role="tabpanel" aria-labelledby="dmLog" hidden>
+        <div class="dm-bar">
+          <span class="log-count" id="logCount"></span>
+          <button type="button" class="key sm" id="logAdd" title="Log a contact by hand: the radio's frequency and mode filled in">Add</button>
+          <button type="button" class="key sm" id="logExport" title="Download the whole log as an ADIF file (for LoTW, QRZ, Club Log, any logger)">ADIF</button>
+        </div>
+        <form class="log-form" id="logForm" hidden autocomplete="off">
+          <div class="log-form-grid">
+            <label>Call <input type="text" id="logCall" maxlength="16" spellcheck="false" required></label>
+            <label>Mode <select id="logMode"></select></label>
+            <label>MHz <input type="text" id="logMhz" inputmode="decimal" spellcheck="false" required></label>
+            <label>UTC <input type="text" id="logTime" spellcheck="false" placeholder="YYYY-MM-DD HH:MM" required></label>
+            <label>Sent <input type="text" id="logSent" maxlength="8" spellcheck="false"></label>
+            <label>Rcvd <input type="text" id="logRcvd" maxlength="8" spellcheck="false"></label>
+            <label>Grid <input type="text" id="logGrid" maxlength="8" spellcheck="false"></label>
+            <label>Name <input type="text" id="logName" maxlength="64"></label>
+            <label class="log-wide">Note <input type="text" id="logNote" maxlength="200"></label>
+          </div>
+          <div class="dm-bar log-form-keys">
+            <span class="log-err" id="logErr" aria-live="polite"></span>
+            <button type="button" class="key sm" id="logCancel">Cancel</button>
+            <button type="submit" class="key sm" id="logSave">Save</button>
+          </div>
+        </form>
+        <div class="dm-screen log-list" id="logList" role="list" aria-label="Logged contacts, newest first"></div>
+        <p class="dm-status" id="logStatus" aria-live="polite"></p>
       </div>
     </div></div>
   </section>
@@ -768,7 +825,10 @@
 <script src="/static/sstv.js"></script>
 <script src="/static/sstv-tx.js"></script>
 <script src="/static/ft8-decode.js"></script>
+<script src="/static/ft8-encode.js"></script>
 <script src="/static/ft8.js"></script>
+<script src="/static/ft8-tx.js"></script>
+<script src="/static/logbook.js"></script>
 <script src="/static/rtty.js"></script>
 <script src="/static/digital.js"></script>
 <script src="/static/account.js"></script>

@@ -221,6 +221,11 @@ class RadioProfile:
     # Then TUNE sends nothing there and the page says to press TUNE on the radio, or to tune it by hand (PTT and
     # the ATAS up / down keys). True would let TUNE send AC002 for it. See docs/ADDING-A-RADIO.md.
     atas_cat_tune: bool = False
+    # CAT UP; / DN; move the ATAS while the radio is keyed, so the page's ATAS up / down keys work. False on the
+    # FT-991A: keyed over CAT (TX1;) it answers "?;" to UP; and DN; and the antenna doesn't move (the operator's
+    # timed test from the radio computer, 2026-12-07; the handset's UP / DWN keys do move it). With False the
+    # page hides its ATAS keys. See docs/ADDING-A-RADIO.md.
+    atas_step_cat: bool = False
     # TeleRig's own ATAS tune (AtasAuto above), for a radio with atas_cat_tune False: off until measured.
     atas_auto: AtasAuto = field(default_factory=AtasAuto)
     # CW on the AUDIO scope (radios with no scope): in CW the radio shows the frequency it hears at
@@ -388,6 +393,7 @@ class RadioProfile:
             "tbw_options": next((list(m.options) for m in self.menu if m.num == self.tbw_menu), []),
             "hi_swr_raw": self.hi_swr_raw,
             "atas_cat_tune": self.atas_cat_tune,
+            "atas_step_cat": self.atas_step_cat,
             "atas_auto_ready": self.atas_auto.ready(),
             "atas_press_s": self.atas_auto.press_s or 0.1,   # the ATAS keys repeat this often while held
             "screen": self.screen,

@@ -8,6 +8,29 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
 ## Done
 
 ### The VFO with its meter, typing a frequency; SSTV: no false pictures, a viewer (unreleased)
+- **FT8 contacts from the page.** The FT8 tab now sends: click a message in the list (a CQ, or a station
+  calling you) and press **Call**, or press **CQ**; a double click calls at once. The contact then runs
+  the way WSJT-X runs it, one message a slot, in the slots opposite the other station's: the call, the
+  report, R + report, RR73, 73, moving on as each answer is decoded (an early decode near each slot's end
+  gets the answer out in the very next slot) and sending the same message again when no answer comes. It
+  stops by itself after RR73 (unless they ask for it again) or 73, after 10 transmissions without a click
+  (the TX watchdog), and whenever a slot's claim is refused or lost; STOP stops it at once. The six
+  messages are in a menu under the call box, to send one by hand. The settings fold under it: your grid,
+  the TX audio frequency, which slots CQ uses, the level sent to the radio, and logging each contact.
+  The audio is made in the page (the ft8_lib encoder with WSJT-X's smoothed tones, so the signal stays
+  50 Hz wide) and goes out on the mic's path. Each slot is its own claim, held 16.5 s at most, and the
+  server keys only in USB or DATA-USB with the dial and the audio inside an amateur band (the radio's
+  band edges); anything else is refused and nothing is sent. Your messages show in the list in red.
+- **A logbook (the Modem window's LOG key).** Each account's contacts, kept on the TeleRig computer, so
+  every device sees them. FT8 logs its own (their call and grid, both reports, the times, the dial plus
+  the audio frequency, your call and grid); **Add** logs any other by hand, with the radio's frequency,
+  mode and the time filled in; the X deletes one at the second click. **ADIF** downloads the whole log
+  for LoTW, QRZ, Club Log or any logger. The same call on the same band and mode within 10 minutes is
+  one contact. Up to 20,000 contacts per account.
+- **The ATAS keys are hidden on the FT-991A.** Keyed over CAT, it refuses UP and DN (`?;`) and the antenna
+  doesn't move (the operator's timed test, 2026‑12‑07), so the keys did nothing; TeleRig's own ATAS tune
+  can't work over CAT either and stays off. The radio's TUNE key, or the handset's UP / DWN while keyed,
+  still tune it.
 - **Settings tab: each change says what happened.** Under the setting: "Sending to the radio…", then
   "Saved on the radio" once the radio's read-back holds the new value, "The radio kept …" (the control
   goes back to it) or "No answer from the radio, not confirmed". The Yaesu simulator no longer reads a
@@ -323,7 +346,7 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   = ATAS it answers `?;` (refused) to every AC value, `AC000` to `AC999`, the documented `AC002` "tuning
   start" included (the operator's sweep from a serial terminal, 2026‑11‑30), and its CAT list has no other
   tune command. So TUNE sends nothing there and says to press TUNE on the radio,
-  or to tune by hand: in FM or AM at low power, key PTT and step the antenna with the ATAS ▲ ▼ keys beside PTT
+  or to tune by hand: in FM or AM at low power, key PTT and step the antenna with the handset's UP / DWN keys
   while watching the SWR; the server refuses it too. HI‑SWR lights when the SWR passes the radio's 3:1 mark
   while it transmits (the SWR is read whatever meter is picked).
 - **TeleRig's own ATAS tune (built, OFF until measured).** TUNE with the ATAS selected would key FM at 5 W,
@@ -645,6 +668,11 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   doesn't send them (decided 2026-11-19: keep every transmission inside the 3 minutes).
 - **Modem window, next steps** — FT8's other message types (DXpedition, Field Day, RTTY Roundup, EU
   VHF: ft8_lib skips them too), RTTY's AFC, decoding a saved recording, FT4.
+- **FT8 sending, next steps** — a TX offset for a slow audio path (DT seen by others), picking a quiet TX
+  frequency from the list, compound calls (W9XYZ/P works; a prefix like VE3/W9XYZ goes as free text),
+  calls spotted on the waterfall, worked-before marks from the log.
+- **Logbook, next steps** — its own panel, ADIF import, uploads to LoTW / QRZ / Club Log (opt-in),
+  editing a contact, a search.
 - **More overlay tools** over the waterfall (the framework is in place) — e.g. a tuning/zero-beat aid,
   memory keyer.
 - **Tone / DTCS** — DTCS on the Icoms (the IC-9700 has it over CI-V: 16 4B, 1B 02) + an editable

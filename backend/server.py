@@ -418,8 +418,8 @@ def _pack_scope(sweep: civ.ScopeSweep, state: dict) -> bytes:
 # -- HTTP routes -------------------------------------------------------------
 # One list feeds both the cache-busting token and the ?v= rewrite in index() (§3.15).
 ASSETS = ("style.css", "tr.js", "waterfall.js", "bandplan.js", "layout.js", "screens.js", "app.js", "freqentry.js", "cwtool.js",
-          "recorder.js", "callfreqs.js", "spots.js", "sstv.js", "sstv-tx.js", "ft8-decode.js", "ft8.js", "rtty.js",
-          "digital.js", "account.js", "bridge.js", "device.js", "admin.js")
+          "recorder.js", "callfreqs.js", "spots.js", "sstv.js", "sstv-tx.js", "ft8-decode.js", "ft8-encode.js",
+          "ft8.js", "ft8-tx.js", "rtty.js", "digital.js", "logbook.js", "account.js", "bridge.js", "device.js", "admin.js")
 
 
 def _asset_version():
@@ -1804,6 +1804,10 @@ routes = [
     Route("/api/me/memories", account_api.api_me_memories_post, methods=["POST"]),
     Route("/api/me/memories", account_api.api_me_memories_delete, methods=["DELETE"]),
     Route("/api/me/memories/presets", account_api.api_me_memories_presets, methods=["POST"]),
+    Route("/api/me/log", account_api.api_me_log_get, methods=["GET"]),
+    Route("/api/me/log", account_api.api_me_log_post, methods=["POST"]),
+    Route("/api/me/log", account_api.api_me_log_delete, methods=["DELETE"]),
+    Route("/api/me/log.adi", account_api.api_me_log_adif, methods=["GET"]),
     *admin_api.routes(),
     Route("/api/status", api_status),
     Route("/api/radios", api_radios),
