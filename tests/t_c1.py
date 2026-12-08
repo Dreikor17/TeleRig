@@ -41,7 +41,7 @@ def c1_ui_fixes_in_node_vm(ctx):
     check("ALL PASS" in r.stdout, f"c1_ui_test.js output: {r.stdout}")
     for f in ("account.js", "admin.js", "app.js", "tr.js", "waterfall.js", "cwtool.js", "layout.js", "bridge.js",
               "device.js", "recorder.js", "callfreqs.js", "spots.js", "sstv.js", "sstv-tx.js", "ft8-decode.js", "ft8-encode.js", "ft8.js", "ft8-qso.js", "ft8-tx.js", "rtty.js", "digital.js",
-              "logbook.js"):
+              "logbook.js", "logger.js"):
         rr = subprocess.run(["node", "--check", str(FRONT / f)], capture_output=True, text=True, timeout=60)
         eq(rr.returncode, 0, f"node --check {f}: {rr.stderr}")
 
@@ -685,6 +685,22 @@ def ft8_transmit_static(ctx):
         check(bad not in lb, f"logbook.js never uses {bad}")
     check(not re.search(r'action:\s*"', lb), "logbook.js sends no radio action")
     eq(sorted(set(re.findall(r'"(/api/[a-z/._]+)', lb))), ["/api/me/log"], "logbook.js talks to /api/me/log only")
+    # the Log contact card (logger.js, 2026-12-08): no radio, no server of its own (it saves through Logbook.add),
+    # not a modal; FT8 offers it each confirmed contact unless "Done" says otherwise
+    lg = _strip_comments(_read("logger.js"))
+    for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "eval(", "new Function", "WebSocket", ".send(", "fetch(",
+                "XMLHttpRequest", "/api/", "RadioControl.send", "txBlocksModal"):
+        check(bad not in lg, f"logger.js never uses {bad}")
+    check(not re.search(r'action:\s*"', lg), "logger.js sends no radio action")
+    check("L.add(q)" in lg and "window.Logger = { open, offer, station" in lg, "logger.js saves through Logbook.add")
+    check('LG.offer(qso, "FT8"' in js and 'how === "ask"' in js and '"telerig.ft8.logmode"' in js,
+          "FT8 offers a confirmed contact to the Log contact card (the default)")
+    check('id="ft8AutoLog"' not in _read("index.html") and '<option value="ask" selected>show the logger</option>' in _read("index.html"),
+          "FT8's Done select replaces the old checkbox; showing the logger is the default")
+    html = _read("index.html")
+    check('<section class="log-card" id="logCard" role="dialog" aria-modal="false"' in html, "the card is not a modal")
+    check(html.index('id="logCard"') > html.index("</header>"), "the card sits after the top bar, never in it")
+    check('id="logBtn" class="tb-btn log-btn"' in html and "#i-tr-log" in html, "the top bar's Log contact key")
     enc = _read("ft8-encode.js")
     check("Kārlis Goba" in enc and "MIT" in enc, "ft8-encode.js names ft8_lib and its MIT licence")
 

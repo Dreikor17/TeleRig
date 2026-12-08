@@ -196,6 +196,41 @@ select:disabled,input:disabled{opacity:.6;cursor:not-allowed}
 .tb-btn[aria-pressed="true"]{color:var(--accent-hi);border-color:var(--accent-line);background:var(--accent-tint)}
 .tb-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto}
 .tb-btn.user{display:inline-flex;width:auto;gap:6px;padding:0 10px;color:var(--txt)}
+/* Log contact: the logbook icon and its name (the name goes on a phone); a count while contacts wait */
+.tb-btn.log-btn{display:inline-flex;width:auto;gap:6px;padding:0 10px;color:var(--txt);position:relative}
+.tb-btn.log-btn[aria-expanded="true"]{color:var(--accent-hi);border-color:var(--accent-line);background:var(--accent-tint)}
+.log-btn-lbl{font-size:12px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.log-btn-count{min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--warn);color:#1a1205;
+  font-size:10px;font-weight:800;line-height:17px;text-align:center;font-variant-numeric:tabular-nums}
+/* the Log contact card (logger.js): docked under the top bar at the right, never over it; not a modal */
+.log-card{position:fixed;right:12px;top:calc(var(--tb-h) + 8px);z-index:140;width:min(372px,calc(100vw - 24px));
+  max-height:calc(100vh - var(--tb-h) - 20px);overflow:auto;padding:9px 11px 10px;
+  background:var(--surface);border:1px solid var(--border-strong);border-top:3px solid var(--accent);border-radius:var(--r-card);
+  box-shadow:var(--shadow-pop);font:12px/1.4 var(--font-ui);color:var(--txt)}
+.lc-head{display:flex;align-items:baseline;gap:8px}
+.lc-head b{font-size:12px;letter-spacing:.06em}
+.lc-src{margin-right:auto;font-size:10px;color:var(--txt-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-x{appearance:none;align-self:center;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--r-sm);
+  background:none;color:var(--txt-dim);cursor:pointer}
+.lc-x:hover,.lc-x:focus-visible{background:var(--hover);color:var(--txt)}
+.lc-x .i{width:15px;height:15px}
+.lc-tags{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 2px}
+.lc-tags:not(:has(:not([hidden]))){display:none}
+.lc-park,.lc-waiting{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap}
+.lc-park{color:var(--accent-hi);background:var(--accent-tint);border:1px solid var(--accent-line);font-variant-numeric:tabular-nums}
+.lc-waiting{color:var(--warn-hi);background:var(--warn-tint);border:1px solid var(--warn)}
+.lc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 8px;margin-top:6px}
+.lc-grid label{display:flex;flex-direction:column;gap:2px;font-size:10px;color:var(--txt-faint);min-width:0}
+.lc-grid input,.lc-grid select{min-width:0;width:100%;font-size:12px;padding:3px 6px}
+.lc-grid .lc-call{grid-column:span 2}
+.lc-grid .lc-call input{font-size:15px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.lc-grid .lc-span2{grid-column:span 2}
+.lc-grid .lc-span3{grid-column:span 3}
+.lc-keys{display:flex;align-items:center;gap:6px;margin-top:9px}
+.lc-err{margin-right:auto;font-size:11px;color:var(--warn-hi)}
+.key.sm.lc-save{min-width:64px;font-weight:700;border-color:var(--accent-line);color:var(--accent-hi);background:var(--accent-tint)}
+@media (max-width:899px){ .log-btn-lbl{display:none} .tb-btn.log-btn{width:32px;padding:0;justify-content:center}
+  .log-btn-count{position:absolute;top:-5px;right:-5px} .log-card{right:8px;left:8px;width:auto} }
 .user-name{font-weight:700;font-size:12px;letter-spacing:.02em;max-width:12ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .user-name:empty{display:none}
 .badge{display:inline-block;font:700 9px/1 var(--font-ui);letter-spacing:.1em;text-transform:uppercase;
@@ -772,13 +807,17 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
 .grid-stack-item.ft8-on-air .tile{border-color:var(--tx-solid);box-shadow:0 0 0 1px var(--tx-solid)}   /* this panel is keying the radio */
 /* the logbook (logbook.js): the count, Add and ADIF; the form folds open under them; the list scrolls */
 .log-count{margin-right:auto;font-size:11px;color:var(--txt-dim);white-space:nowrap}
-.log-form{flex:none;margin:6px 0 0;padding:7px 8px;border:1px solid var(--border);border-radius:var(--r-ctl);background:var(--surface-2)}
-.log-form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px 10px}
-.log-form-grid label{display:flex;flex-direction:column;gap:2px;font-size:10px;color:var(--txt-faint)}
-.log-form-grid input,.log-form-grid select{min-width:0;font-size:12px;padding:3px 6px}
-.log-form-grid .log-wide{grid-column:1/-1}
-.log-form-keys{margin-top:7px}
-.log-err{margin-right:auto;font-size:11px;color:var(--warn-hi)}
+/* the LOG pane's exports: one row each (what it is for, its keys), POTA's parks and days under it */
+.log-export{flex:none;margin:6px 0 0;padding:4px 8px;border:1px solid var(--border);border-radius:var(--r-ctl);background:var(--surface-2)}
+.lx-row{display:flex;align-items:center;gap:6px;padding:5px 0}
+.lx-row+.lx-row{border-top:1px solid var(--border)}
+.lx-what{display:flex;flex-direction:column;gap:1px;margin-right:auto;min-width:0;font-size:12px}
+.lx-what>span{font-size:10px;color:var(--txt-faint)}
+.lx-what>span.lx-ok{color:var(--accent-hi)}
+.lx-pota{display:flex;flex-direction:column;padding:0 0 3px 10px;border-left:2px solid var(--border);margin:0 0 4px 2px}
+.lx-pota .lx-row{border-top:0;padding:3px 0}
+.lx-park b{font-variant-numeric:tabular-nums;white-space:pre}
+.lx-none{margin:2px 0 4px;font-size:10px;color:var(--txt-faint)}
 .log-list{margin-top:6px}
 .log-row{display:grid;grid-template-columns:16ch minmax(7ch,1fr) 9ch 9ch 7ch auto;column-gap:1ch;align-items:center;white-space:nowrap;
   font-variant-numeric:tabular-nums}
@@ -797,11 +836,11 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
    into a smaller one) */
 @media (max-width:680px),(hover:none) and (pointer:coarse){
   .dm-mode,.sstv-tab,.tile-digital select,.tile-digital .cw-send,.tile-digital .cw-wpm,.tile-digital .cw-call,.tile-digital .sstv-text,
-  .tile-digital .ft8-dx,.tile-digital .ft8-go,.tile-digital .log-form input{min-height:44px}
+  .tile-digital .ft8-dx,.tile-digital .ft8-go,.log-card input,.log-card select{min-height:44px}
 }
 @media (hover:none) and (pointer:coarse){
   .tile-digital .cw-send,.tile-digital .cw-wpm,.tile-digital .cw-call,.tile-digital .sstv-text,.tile-digital .ft8-dx,
-  .tile-digital .ft8-set-grid input,.tile-digital .log-form input{font-size:16px}
+  .tile-digital .ft8-set-grid input,.log-card input{font-size:16px}
 }
 
 /* ATAS manual-tune controls (shown next to PTT only when TUNER SELECT = ATAS) */

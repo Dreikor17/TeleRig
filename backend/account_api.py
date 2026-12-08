@@ -640,14 +640,60 @@ async def api_me_log_delete(request):
 
 @requires("operator")
 async def api_me_log_adif(request):
-    """GET -> the caller's whole logbook as an ADIF file (a download: telerig-log-<UTC date>.adi)."""
+    """GET -> the caller's logbook as an ADIF file (a download). ?for=
+         all (the default)  every contact: telerig-log-<UTC>.adi
+         qrz                for QRZ.com's logbook import; &new=1: only the contacts after the QRZ mark
+                            (X-TeleRig-Upto names the newest id in the file, for POST /api/me/log/mark)
+         pota               one park's upload, &park=US-1234 [&day=YYYYMMDD]: CALL@PARK-DAY.adi
+    A contact without its own station call is written with the account's name (the station's callsign)."""
     import time as _time
     from . import __version__
     p = request.state.principal
+    qp = request.query_params
+    kind = qp.get("for") or "all"
+    if kind not in ("all", "qrz", "pota"):
+        return err(400, "invalid", "for is all, qrz or pota.", field="for")
+    station = p.user if accounts.is_callsign(p.user) else ""
     qsos, _bad = await run_in_threadpool(log_store.all_qsos, p.user)
-    text = log_store.adif(qsos, __version__)
-    name = "telerig-log-" + _time.strftime("%Y%m%d-%H%M%SZ", _time.gmtime()) + ".adi"
-    return PlainTextResponse(text, headers={**NO_STORE, "Content-Disposition": f'attachment; filename="{name}"'})
+    stamp = _time.strftime("%Y%m%d-%H%M%SZ", _time.gmtime())
+    hdr = dict(NO_STORE)
+    if kind == "pota":
+        try:
+            text, name, n = log_store.pota_adif(qsos, qp.get("park") or "", qp.get("day") or "", __version__, station=station)
+        except log_store.LogInvalid as e:
+            return err(400, "invalid", e.message, field=e.field)
+        if not n:
+            return err(404, "not_found", "No contacts were logged from that park" + (" that day." if qp.get("day") else "."))
+    elif kind == "qrz":
+        if qp.get("new") == "1":
+            mk = await run_in_threadpool(log_store.marks, p.user)
+            qsos = [q for q in qsos if q["id"] > mk["qrz"]]
+        if not qsos:
+            return err(404, "not_found", "No contacts to send: every one went in an earlier QRZ file.")
+        text = log_store.adif(qsos, __version__, station=station, title="TeleRig log for QRZ.com")
+        name = "telerig-qrz-" + stamp + ".adi"
+        hdr["X-TeleRig-Upto"] = str(max(q["id"] for q in qsos))
+    else:
+        text = log_store.adif(qsos, __version__, station=station)
+        name = "telerig-log-" + stamp + ".adi"
+    hdr["Content-Disposition"] = f'attachment; filename="{name}"'
+    return PlainTextResponse(text, headers=hdr)
+
+
+@requires("operator")
+async def api_me_log_mark(request):
+    """POST {qrz: <id>} -> {ok, rev, marks}: the QRZ export has sent every contact up to that id (the next
+    "new contacts" file starts after it)."""
+    p = request.state.principal
+    body = await read_json(request, max_bytes=256)
+    if not isinstance(body, dict):
+        return body
+    if list(body) != ["qrz"]:
+        return err(400, "invalid", "Send {qrz: id}.", field="qrz")
+    res, fail = await _log_write(log_store.set_mark, p.user, "qrz", body["qrz"])
+    if fail is not None:
+        return fail
+    return JSONResponse({"ok": True, **res}, headers=NO_STORE)
 
 
 async def _log_write(fn, *a):

@@ -1,47 +1,40 @@
 /* TeleRig logbook (the Modem window's LOG key): this account's contacts, kept on the TeleRig computer
  * (backend/log_store.py, /api/me/log), newest first, so every device sees the same log.
  *
- * FT8 logs its own contacts (ft8-tx.js calls Logbook.add when one is done). Add logs one by hand, with
- * the radio's frequency, its mode (as a log names it: USB -> SSB, C4FM -> DIGITALVOICE / C4FM) and the
- * time filled in. A contact's X deletes it, on a second click within ARM_MS. ADIF downloads the whole log
- * (GET /api/me/log.adi) for LoTW, QRZ, Club Log or any logger. Viewers have no log (the key's pane says so).
+ * Contacts come in through the Log contact card (logger.js): opened by hand (the top bar's key, or Add here),
+ * or offered by FT8 when a contact is confirmed. A contact's X deletes it, on a second click within ARM_MS.
+ *
+ * Export downloads ADIF files (GET /api/me/log.adi?for=...):
+ *   All contacts   the whole log, for LoTW (through TQSL), Club Log or any logger
+ *   QRZ.com        New: only the contacts after the last QRZ file (the server's mark moves once the file
+ *                  is saved here, POST /api/me/log/mark), or All; for the QRZ logbook's ADIF import
+ *   POTA           one file per park and UTC day, named as POTA asks (CALL@PARK-YYYYMMDD.adi), with the
+ *                  day's count against the 10 an activation needs
+ * TeleRig uploads nothing itself: the operator takes the file to QRZ or pota.app.
+ * Viewers have no log (the key's pane says so).
  *
  * Nothing here parses text as HTML, and nothing here talks to the radio.
  *
- * window.Logbook = { add(qso) -> Promise<{dup, id, qso}>, refresh(), count() }
+ * window.Logbook = { add(qso) -> Promise<{dup, id, qso}>, refresh(), count(), parks() }
+ * Fires "tr:log" on document when the log changes.
  */
 (function () {
   "use strict";
   if (typeof document === "undefined") return;
   const $ = (id) => document.getElementById(id);
   const pane = $("dmPaneLog"), list = $("logList"), statusEl = $("logStatus"), countEl = $("logCount");
-  const addBtn = $("logAdd"), exportBtn = $("logExport"), form = $("logForm"), errEl = $("logErr");
+  const addBtn = $("logAdd"), exportBtn = $("logExport"), xPane = $("logExportPane");
   if (!pane || !list || !statusEl) return;
-  const API = "/api/me/log", ARM_MS = 4000, FRESH_MS = 60000;
+  const API = "/api/me/log", ARM_MS = 4000, FRESH_MS = 60000, ACTIVATION = 10;
   const TRo = () => window.TR || null;
   const can = (what) => { const t = TRo(); try { return !!(t && t.can && t.can(what)); } catch (_) { return false; } };
-  const state = () => { try { return (window.RadioControl && window.RadioControl.state()) || {}; } catch (_) { return {}; } };
   const toast = (m, k) => { try { TRo().toast(m, k || "info"); } catch (_) {} };
-  // the modes a log names, and how the radio's own mode names map onto them
-  const MODES = [["SSB", "SSB"], ["CW", "CW"], ["FM", "FM"], ["AM", "AM"], ["FT8", "FT8"], ["FT4", "MFSK", "FT4"],
-                 ["RTTY", "RTTY"], ["PSK31", "PSK", "PSK31"], ["SSTV", "SSTV"], ["C4FM", "DIGITALVOICE", "C4FM"],
-                 ["D-STAR", "DIGITALVOICE", "DSTAR"], ["JS8", "MFSK", "JS8"]];
-  function fromRadio(m) {
-    m = String(m || "");
-    if (/^(USB|LSB)$/.test(m)) return "SSB";
-    if (/^CW/.test(m)) return "CW";
-    if (/FM$/.test(m) && m !== "C4FM") return "FM";
-    if (m === "AM") return "AM";
-    if (m === "C4FM") return "C4FM";
-    if (m === "DV") return "D-STAR";
-    if (/^RTTY/.test(m)) return "RTTY";
-    if (/^DATA/.test(m)) return "FT8";
-    return "SSB";
-  }
   const pad = (n) => String(n).padStart(2, "0");
   const utc = (s) => { const d = new Date(s * 1000); return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()) + " " + pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()); };
+  const ymd = (d) => d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8);
+  const changed = () => { try { document.dispatchEvent(new CustomEvent("tr:log")); } catch (_) {} };
 
-  let qsos = [], total = 0, loaded = false, loading = false, at = 0, error = "";
+  let qsos = [], total = 0, loaded = false, loading = false, at = 0, error = "", qrzNew = 0, parkDays = [];
   async function refresh() {
     if (loading || !can("operate")) { render(); return; }
     loading = true;
@@ -49,6 +42,8 @@
       const j = await TRo().api(API, { noRedirect: true });
       qsos = Array.isArray(j.qsos) ? j.qsos : [];
       total = +j.total || qsos.length;
+      qrzNew = +j.qrz_new || 0;
+      parkDays = Array.isArray(j.parks) ? j.parks : [];
       error = j.log_error ? "The log file could not be read: it is set aside when the next contact is logged." : "";
       loaded = true; at = Date.now();
     } catch (e) {
@@ -56,10 +51,14 @@
     }
     loading = false;
     render();
+    changed();
   }
   async function add(qso) {
     const j = await TRo().api(API, { json: { qso } });
-    if (j && j.qso && !j.dup) { qsos.unshift(j.qso); total++; }
+    if (j && j.qso && !j.dup) {
+      qsos.unshift(j.qso); total++; qrzNew++;
+      refresh();                                         // the park counts and the QRZ count come from the server
+    }
     render();
     return j;
   }
@@ -75,7 +74,7 @@
     r.appendChild(cell("c", q.call));
     r.appendChild(cell("b", (q.band || "") + " " + (q.submode || q.mode)));
     r.appendChild(cell("r", (q.sent || "") + (q.rcvd ? " / " + q.rcvd : "")));
-    r.appendChild(cell("g", q.grid || q.name || ""));
+    r.appendChild(cell("g", q.pota ? "P2P " + q.pota.split(",")[0] : q.grid || q.name || ""));
     const x = document.createElement("button");
     x.type = "button"; x.className = "log-del";
     x.textContent = armed === q.id ? "Delete?" : "×";
@@ -83,7 +82,8 @@
     x.setAttribute("aria-label", "Delete the contact with " + q.call);
     x.addEventListener("click", () => del(q));
     r.appendChild(x);
-    r.title = (q.hz / 1e6).toFixed(6) + " MHz" + (q.note ? " · " + q.note : "");
+    r.title = (q.hz / 1e6).toFixed(6) + " MHz" + (q.my_pota ? " · from " + q.my_pota : "") + (q.pota ? " · park to park " + q.pota : "")
+            + (q.note ? " · " + q.note : "");
     return r;
   }
   async function del(q) {
@@ -96,81 +96,108 @@
     try {
       await TRo().api(API + "?id=" + encodeURIComponent(q.id), { method: "DELETE" });
       qsos = qsos.filter((x) => x.id !== q.id); total = Math.max(0, total - 1);
+      refresh();
     } catch (e) { toast((e && e.message) || "The contact could not be deleted.", "error"); }
     render();
   }
+
+  // ---- the exports ----
+  const xAll = $("lxAll"), xQrzNew = $("lxQrzNew"), xQrzAll = $("lxQrzAll"), xQrzNote = $("lxQrzNote"), xPota = $("lxPota");
+  /** fetch an export and save it as the file the server names; resolves to the response's headers */
+  async function download(query) {
+    let r;
+    try { r = await fetch(API + ".adi?" + query, { credentials: "same-origin", cache: "no-store" }); }
+    catch (_) { throw new Error("Can't reach the server — check the connection."); }
+    if (!r.ok) {
+      let j = null; try { j = await r.json(); } catch (_) {}
+      if (r.status === 401) { try { TRo().goLogin("expired"); } catch (_) {} }
+      throw new Error((j && j.message) || "HTTP " + r.status);
+    }
+    const name = (/filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "") || [])[1] || "telerig-log.adi";
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return { name, headers: r.headers };
+  }
+  async function run(btnEl, fn) {
+    if (btnEl.disabled) return;
+    btnEl.disabled = true;
+    try { await fn(); } catch (e) { toast((e && e.message) || "The file could not be made.", "error"); }
+    finally { btnEl.disabled = false; renderExport(); }
+  }
+  if (xAll) xAll.addEventListener("click", () => run(xAll, async () => { const d = await download("for=all"); toast("Saved " + d.name + ".", "info"); }));
+  if (xQrzAll) xQrzAll.addEventListener("click", () => run(xQrzAll, async () => {
+    const d = await download("for=qrz");
+    toast("Saved " + d.name + ": import it in your QRZ logbook (Settings, Import).", "info");
+  }));
+  if (xQrzNew) xQrzNew.addEventListener("click", () => run(xQrzNew, async () => {
+    const d = await download("for=qrz&new=1");
+    const upto = parseInt(d.headers.get("x-telerig-upto") || "", 10);
+    if (upto > 0) {
+      try { await TRo().api(API + "/mark", { json: { qrz: upto } }); }
+      catch (e) { toast("Saved, but the next New file may repeat these: " + ((e && e.message) || "the mark was not kept") + ".", "warn"); }
+    }
+    toast("Saved " + d.name + ": import it in your QRZ logbook (Settings, Import).", "info");
+    await refresh();
+  }));
+  function renderExport() {
+    if (!xPane) return;
+    const any = total > 0;
+    if (xAll) xAll.disabled = !any;
+    if (xQrzAll) xQrzAll.disabled = !any;
+    if (xQrzNew) xQrzNew.disabled = !qrzNew;
+    if (xQrzNote) xQrzNote.textContent = !any ? "For your QRZ logbook's ADIF import"
+      : qrzNew ? qrzNew + (qrzNew === 1 ? " contact" : " contacts") + " not in a QRZ file yet" : "Every contact is in a QRZ file already";
+    if (!xPota) return;
+    while (xPota.firstChild) xPota.removeChild(xPota.firstChild);
+    if (!parkDays.length) {
+      const p = document.createElement("p");
+      p.className = "lx-none";
+      p.textContent = "No park contacts yet: fill in My park in the Log contact card while you activate one.";
+      xPota.appendChild(p);
+      return;
+    }
+    for (const pd of parkDays) {
+      const r = document.createElement("div");
+      r.className = "lx-row lx-park"; r.setAttribute("role", "listitem");
+      const w = document.createElement("span"); w.className = "lx-what";
+      const b = document.createElement("b"); b.textContent = pd.park + "  " + ymd(pd.day);
+      const s = document.createElement("span");
+      s.textContent = pd.count + (pd.count === 1 ? " contact" : " contacts") + (pd.count >= ACTIVATION ? ": an activation" : ": " + (ACTIVATION - pd.count) + " short of an activation");
+      if (pd.count >= ACTIVATION) s.className = "lx-ok";
+      w.append(b, s);
+      const k = document.createElement("button");
+      k.type = "button"; k.className = "key sm"; k.textContent = "Download";
+      k.setAttribute("aria-label", "Download the POTA file for " + pd.park + " on " + ymd(pd.day));
+      k.addEventListener("click", () => run(k, async () => {
+        const d = await download("for=pota&park=" + encodeURIComponent(pd.park) + "&day=" + encodeURIComponent(pd.day));
+        toast("Saved " + d.name + ": upload it at pota.app (My Logs).", "info");
+      }));
+      r.append(w, k);
+      xPota.appendChild(r);
+    }
+  }
+
   function render() {
     const op = can("operate");
     if (addBtn) addBtn.disabled = !op;
-    if (exportBtn) exportBtn.disabled = !op || !total;
+    if (exportBtn) { exportBtn.disabled = !op || !total; if (exportBtn.disabled && xPane) { xPane.hidden = true; exportBtn.setAttribute("aria-pressed", "false"); } }
     if (countEl) countEl.textContent = loaded ? total + (total === 1 ? " contact" : " contacts") : "";
     while (list.firstChild) list.removeChild(list.firstChild);
     for (const q of qsos) list.appendChild(row(q));
     const t = !op ? "Viewers have no log." : error ? error : !loaded ? "Loading the log…"
-            : !qsos.length ? "No contacts yet. FT8 logs its own; Add logs one by hand." : "";
+            : !qsos.length ? "No contacts yet. Log contact (top bar) logs one by hand; FT8 offers each one it finishes." : "";
     if (statusEl.textContent !== t) statusEl.textContent = t;
+    if (xPane && !xPane.hidden) renderExport();
   }
 
-  // ---- Add: a contact by hand ----
-  const f = (id) => $(id);
-  const modeSel = f("logMode");
-  if (modeSel) for (const m of MODES) { const o = document.createElement("option"); o.value = m[0]; o.textContent = m[0]; modeSel.appendChild(o); }
-  function openForm() {
-    if (!form) return;
-    const st = state(), now = Math.floor(Date.now() / 1000);
-    f("logCall").value = ""; f("logSent").value = ""; f("logRcvd").value = ""; f("logGrid").value = "";
-    f("logName").value = ""; f("logNote").value = "";
-    f("logMhz").value = st.freq ? (st.freq / 1e6).toFixed(6) : "";
-    f("logTime").value = utc(now);
-    if (modeSel) modeSel.value = fromRadio(st.mode_name);
-    const ssb = !modeSel || /^(SSB|FM|AM|C4FM|D-STAR)$/.test(modeSel.value);
-    f("logSent").placeholder = ssb ? "59" : "599";
-    f("logRcvd").placeholder = ssb ? "59" : "599";
-    if (errEl) errEl.textContent = "";
-    form.hidden = false;
-    f("logCall").focus();
-  }
-  function closeForm() { if (form) form.hidden = true; }
-  function parseTime(t) {
-    const m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(t || "");
-    if (!m) return null;
-    const s = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) / 1000;
-    return Number.isFinite(s) ? Math.floor(s) : null;
-  }
-  async function save(e) {
-    if (e) e.preventDefault();
-    const call = f("logCall").value.trim().toUpperCase();
-    const mhz = parseFloat(String(f("logMhz").value).replace(",", "."));
-    const on = parseTime(f("logTime").value);
-    const say = (t) => { if (errEl) errEl.textContent = t; };
-    if (!/^[A-Z0-9/]{3,16}$/.test(call)) { say("Type their callsign."); return; }
-    if (!(mhz > 0.1 && mhz < 3000)) { say("Type the frequency in MHz."); return; }
-    if (on === null) { say("The time is YYYY-MM-DD HH:MM, UTC."); return; }
-    const m = MODES.find((x) => x[0] === (modeSel ? modeSel.value : "SSB")) || MODES[0];
-    const st = state();
-    const qso = { call, on, off: on, hz: Math.round(mhz * 1e6), mode: m[1] };
-    if (m[2]) qso.submode = m[2];
-    else if (m[1] === "SSB" && /^(USB|LSB)$/.test(st.mode_name || "") && Math.abs(st.freq - qso.hz) < 50000) qso.submode = st.mode_name;
-    for (const [k, id] of [["sent", "logSent"], ["rcvd", "logRcvd"], ["grid", "logGrid"], ["name", "logName"], ["note", "logNote"]]) {
-      const v = f(id).value.trim();
-      if (v) qso[k] = k === "grid" || k === "sent" || k === "rcvd" ? v.toUpperCase() : v;
-    }
-    try { const me = window.DigitalPanel && window.DigitalPanel.call(); if (me) qso.my_call = me; } catch (_) {}
-    try { const g = localStorage.getItem("telerig.ft8.grid"); if (g && /^[A-R]{2}[0-9]{2}([A-X]{2})?$/i.test(g)) qso.my_grid = g; } catch (_) {}
-    if (st.radio) qso.radio = st.radio;
-    try {
-      const j = await add(qso);
-      closeForm();
-      toast(j && j.dup ? call + " was logged already (same band and mode, within 10 minutes)." : "Logged " + call + ".", "info");
-    } catch (err) { say((err && err.message) || "Not logged."); }
-  }
-  if (addBtn) addBtn.addEventListener("click", () => { if (form && !form.hidden) closeForm(); else openForm(); });
-  if (form) form.addEventListener("submit", save);
-  if ($("logCancel")) $("logCancel").addEventListener("click", closeForm);
-  if (exportBtn) exportBtn.addEventListener("click", () => {
-    const a = document.createElement("a");
-    a.href = API + ".adi"; a.download = "";
-    document.body.appendChild(a); a.click(); a.remove();
+  if (addBtn) addBtn.addEventListener("click", () => { if (window.Logger) window.Logger.open(); });
+  if (exportBtn && xPane) exportBtn.addEventListener("click", () => {
+    xPane.hidden = !xPane.hidden;
+    exportBtn.setAttribute("aria-pressed", String(!xPane.hidden));
+    if (!xPane.hidden) { renderExport(); if (Date.now() - at > 5000) refresh(); }
   });
 
   // load when the LOG key shows it (and again if it is stale), and once the page knows who this is
@@ -179,5 +206,5 @@
   setTimeout(() => { if (!loaded) refresh(); }, 1500);
   render();
 
-  window.Logbook = { add, refresh, count: () => total };
+  window.Logbook = { add, refresh, count: () => total, parks: () => parkDays };
 })();

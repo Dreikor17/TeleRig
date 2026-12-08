@@ -79,7 +79,7 @@ C("band_of", [L.band_of(h) for h in (1_840_000, 7_074_000, 14_074_000, 50_313_00
 
 U = "op one"
 L._reset_for_tests()
-C("an empty log", L.get(U), ({"rev": 0, "total": 0, "qsos": []}, False))
+C("an empty log", L.get(U), ({"rev": 0, "total": 0, "qsos": [], "marks": {"qrz": 0}, "qrz_new": 0, "parks": []}, False))
 r1 = L.add(U, BASE)
 C("add: id 1, rev 1, the band filled in", (r1["id"], r1["rev"], r1["dup"], r1["qso"]["band"]), (1, 1, False, "20m"))
 C("the file is logbook/<hex>.json", L.path_for(U), Path(cfg).parent / "logbook" / (U.encode("utf-8").hex() + ".json"))
@@ -115,6 +115,76 @@ for r in recs:                                       # every length is the value
             C(f"ADIF: {name} length", len(val), int(n))
 C("ADIF: a non-ASCII note is written as ?", L.adif([L._stored({"id": 1, **dict(BASE, note="Zoë")})], "")
   .count("<COMMENT:3>Zo? "), 1)
+
+
+# ---- POTA and QRZ (2026-12-08) -------------------------------------------------------------------
+C("parks: upper case, comma-joined, each once", L.validate_qso(dict(BASE, my_pota="us-1234; US-5678 us-1234", pota="ve-0012"))
+  .get("my_pota"), "US-1234,US-5678")
+C("parks: their park", L.validate_qso(dict(BASE, pota="ve-0012"))["pota"], "VE-0012")
+C("parks: empty is none", "my_pota" in L.validate_qso(dict(BASE, my_pota=" ")), False)
+C("parks: a five-digit reference", L.validate_qso(dict(BASE, my_pota="GB-10001"))["my_pota"], "GB-10001")
+C("states: upper case", (L.validate_qso(dict(BASE, my_state="wi", state="on"))["my_state"], L.validate_qso(dict(BASE, state="on"))["state"]), ("WI", "ON"))
+for label, q, field in (("a park without its number", dict(BASE, my_pota="US"), "qso.my_pota"),
+                        ("a park with a bad prefix", dict(BASE, pota="USA12-1234"), "qso.pota"),
+                        ("seven parks", dict(BASE, my_pota=",".join(f"US-{1000 + i}" for i in range(7))), "qso.my_pota"),
+                        ("a park not text", dict(BASE, my_pota=1234), "qso.my_pota"),
+                        ("a state too long", dict(BASE, my_state="WISCO"), "qso.my_state")):
+    C(f"invalid: {label}", bad(q), field)
+
+P = "K9POTA"
+D1, D2 = T, T + 86_400                                # two UTC days
+L.add(P, dict(BASE, call="K1AAA", on=D1, my_pota="US-1234", my_state="WI", my_call="K9POTA"))
+L.add(P, dict(BASE, call="K1BBB", on=D1 + 60, my_pota="US-1234", pota="US-0005,US-0006"))       # P2P with a two-fer
+L.add(P, dict(BASE, call="K1CCC", on=D1 + 120, my_pota="US-1234,US-5678", mode="SSB", hz=14_250_000))  # our two-fer
+L.add(P, dict(BASE, call="K1DDD", on=D2, my_pota="US-1234"))
+L.add(P, dict(BASE, call="K1EEE", on=D2 + 60))                                                    # from home
+qs, _ = L.all_qsos(P)
+C("pota_parks: per park, per UTC day, newest day first",
+  L.pota_parks(qs), [{"park": "US-1234", "day": "20261208", "count": 1}, {"park": "US-1234", "day": "20261207", "count": 3},
+                     {"park": "US-5678", "day": "20261207", "count": 1}])
+text, name, n = L.pota_adif(qs, "us-1234", "20261207", "0.4.0", station="K9POTA")
+C("pota_adif: the file name POTA asks for", name, "K9POTA@US-1234-20261207.adi")
+recs = [r for r in text.split("<EOH>\n", 1)[1].split("<EOR>") if r.strip()]
+C("pota_adif: one record per contact, one per park of a park-to-park two-fer", (n, len(recs)), (4, 4))
+C("pota_adif: every record says MY_SIG POTA / MY_SIG_INFO the park, STATION_CALLSIGN and OPERATOR",
+  all("<MY_SIG:4>POTA " in r and "<MY_SIG_INFO:7>US-1234 " in r and "<STATION_CALLSIGN:6>K9POTA " in r and "<OPERATOR:6>K9POTA " in r
+      for r in recs), True)
+C("pota_adif: park to park: SIG POTA and one SIG_INFO each",
+  [re.search(r"<SIG_INFO:\d+>(\S+)", r).group(1) for r in recs if "<CALL:5>K1BBB " in r], ["US-0005", "US-0006"])
+C("pota_adif: MY_STATE kept", "<MY_STATE:2>WI " in recs[0], True)
+C("pota_adif: no list fields in a POTA file", "POTA_REF" in text, False)
+C("pota_adif: the other park of our two-fer gets its own file",
+  L.pota_adif(qs, "US-5678", "", "", station="K9POTA")[1:], ("K9POTA@US-5678-20261207.adi", 1))
+C("pota_adif: no day: every day from that park", L.pota_adif(qs, "US-1234", "", "", station="K9POTA")[2], 5)
+for label, args, field in (("two parks", ("US-1234,US-5678", ""), "park"), ("no park", ("", ""), "park"),
+                           ("a bad day", ("US-1234", "2026-12-07"), "day")):
+    try:
+        L.pota_adif(qs, *args)
+        got = None
+    except L.LogInvalid as e:
+        got = e.field
+    C(f"pota_adif refuses {label}", got, field)
+whole = L.adif(qs, "", station="K9POTA")
+C("adif: a one-park contact gets MY_SIG / MY_SIG_INFO and MY_POTA_REF", "<MY_POTA_REF:7>US-1234 <MY_SIG:4>POTA <MY_SIG_INFO:7>US-1234 " in whole, True)
+C("adif: a two-fer gets the list only", "<MY_POTA_REF:15>US-1234,US-5678 <EOR>" in whole, True)
+C("adif: their two-fer: POTA_REF, no SIG_INFO", "<POTA_REF:15>US-0005,US-0006 <EOR>" in whole, True)
+C("adif: STATION_CALLSIGN from station= when the contact has none", whole.count("<STATION_CALLSIGN:6>K9POTA "), 5)
+
+g, _ = L.get(P)
+C("get: QRZ mark 0, every contact new, the parks", (g["marks"], g["qrz_new"], len(g["parks"])), ({"qrz": 0}, 5, 3))
+C("set_mark: up to id 3", L.set_mark(P, "qrz", 3)["marks"], {"qrz": 3})
+C("... the same again writes nothing", L.set_mark(P, "qrz", 3)["rev"], L.get(P)[0]["rev"])
+C("get: 2 new for QRZ", L.get(P)[0]["qrz_new"], 2)
+for label, args, field in (("an unknown export", ("lotw", 1), "mark"), ("an id never given", ("qrz", 6), "upto"),
+                           ("a negative id", ("qrz", -1), "upto"), ("a float", ("qrz", 1.0), "upto")):
+    try:
+        L.set_mark(P, *args)
+        got = None
+    except L.LogInvalid as e:
+        got = e.field
+    C(f"set_mark refuses {label}", got, field)
+C("a contact added after the mark keeps the mark", (L.add(P, dict(BASE, call="K1FFF", on=D2 + 900))["id"], L.marks(P)), (6, {"qrz": 3}))
+C("set_mark on a user with no log: only 0", (L.set_mark("NOLOG1", "qrz", 0)["marks"], L.marks("NOLOG1")), ({"qrz": 0}, {"qrz": 0}))
 
 print("\nALL PASS" if _ok else "\nSOME FAILED")
 raise SystemExit(0 if _ok else 1)

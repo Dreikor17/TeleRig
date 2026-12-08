@@ -20,8 +20,9 @@
  * message later (decoders take about 2 s); later than LATE_MS, the slot is skipped. This station always
  * sends on its own TX audio frequency (Hold TX), whoever it answers.
  *
- * Contacts are logged (logbook.js, POST /api/me/log) once both reports are known, if "Log each contact" is
- * on, or with the Log key.
+ * Once both reports are known (the contact is confirmed) it goes, as "Done" says, to the Log contact card
+ * (logger.js, Logger.offer: filled in, the operator checks it and saves; the default), straight into the log
+ * (logbook.js, POST /api/me/log, with the park being activated), or nowhere. The Log key always offers it.
  *
  * Nothing here parses text as HTML.
  *
@@ -34,7 +35,7 @@
   const $ = (id) => document.getElementById(id);
   const pane = $("dmPaneFt8"), goBtn = $("ft8Call"), cqBtn = $("ft8Cq"), dxIn = $("ft8Dx"), nextSel = $("ft8Next");
   const statusEl = $("ft8TxStatus"), hzIn = $("ft8TxHz"), perSel = $("ft8TxPeriod"), gridIn = $("ft8Grid");
-  const levelIn = $("ft8TxLevel"), levelVal = $("ft8TxLevelVal"), logChk = $("ft8AutoLog"), meEl = $("ft8TxMe");
+  const levelIn = $("ft8TxLevel"), levelVal = $("ft8TxLevelVal"), logSel = $("ft8LogMode"), meEl = $("ft8TxMe");
   const retrySel = $("ft8Retries"), logBtn = $("ft8LogNow"), callersEl = $("ft8Callers"), callerList = $("ft8CallerList");
   if (!E || !Q || !pane || !goBtn || !cqBtn || !dxIn || !nextSel || !statusEl) return;
   const tile = pane.closest ? pane.closest(".grid-stack-item") : null;
@@ -49,7 +50,7 @@
   const LEAD = Math.round(0.12 * FS), CHUNK = 1024, MAX_BURST = FS / 2, TICK_MS = 40;
   const HZ_MIN = 200, HZ_MAX = 2900;
   const KEY_HZ = "telerig.ft8.tx.hz", KEY_GRID = "telerig.ft8.grid", KEY_LEVEL = "telerig.ft8.tx.level",
-        KEY_PER = "telerig.ft8.tx.period", KEY_LOG = "telerig.ft8.autolog", KEY_RETRY = "telerig.ft8.retries";
+        KEY_PER = "telerig.ft8.tx.period", KEY_LOG = "telerig.ft8.logmode", KEY_RETRY = "telerig.ft8.retries";
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) {} return null; };
   const ctl = () => window.RadioControl || null;
   const audio = () => window.RadioAudio || null;
@@ -102,9 +103,10 @@
     if (v && [...retrySel.options].some((o) => o.value === v)) retrySel.value = v;
     retrySel.addEventListener("change", () => ls(KEY_RETRY, retrySel.value));
   }
-  if (logChk) {
-    logChk.checked = ls(KEY_LOG) !== "0";
-    logChk.addEventListener("change", () => ls(KEY_LOG, logChk.checked ? "1" : "0"));
+  if (logSel) {
+    const v = ls(KEY_LOG) || (ls("telerig.ft8.autolog") === "0" ? "off" : "ask");   // the old checkbox: off stays off
+    logSel.value = ["ask", "auto", "off"].includes(v) ? v : "ask";
+    logSel.addEventListener("change", () => ls(KEY_LOG, logSel.value));
   }
   if (levelIn) {
     const v = +ls(KEY_LEVEL);
@@ -120,7 +122,7 @@
   const level = () => Math.max(5, Math.min(100, +(levelIn && levelIn.value) || 50)) / 100;
 
   // ---- the sequence ----
-  let byHand = false;                    // the Log key: logged whatever the checkbox says
+  let byHand = false;                    // the Log key: offered to the logger whatever "Done" says
   let done = [];                         // the contacts made since Send / CQ, for the closing word
   let lastDx = "";                       // the station last sent to
   const seq = Q.create({ me: myCall, grid: grid4, retries: () => +(retrySel && retrySel.value) || 6, onLog: (c) => { done.push(c.call); logQso(c, byHand); } });
@@ -364,13 +366,17 @@
 
   // ---- the log ----
   async function logQso(c, hand) {
-    if (!hand && !(logChk ? logChk.checked : true)) { toast("Contact with " + c.call + " made (not logged: Log each contact is off).", "info"); return; }
+    const how = hand ? "ask" : (logSel ? logSel.value : "ask");
+    if (how === "off") { toast("Contact with " + c.call + " made (not logged: Done is set to don't log).", "info"); return; }
     const st = state(), dial = +(st.tx_freq || st.freq) || 0;
     const qso = { call: c.call, on: c.on, off: c.off, hz: Math.round(dial + txHz()), mode: "FT8", sent: c.sent, rcvd: c.rcvd };
     if (c.grid) qso.grid = c.grid;
     const me = myCall(); if (/^[A-Z0-9/]{3,16}$/.test(me)) qso.my_call = me;
     const g = myGrid(); if (/^[A-R]{2}[0-9]{2}([A-X]{2})?$/i.test(g)) qso.my_grid = g;
     if (st.radio) qso.radio = st.radio;
+    const LG = window.Logger;
+    if (how === "ask" && LG && LG.offer) { LG.offer(qso, "FT8" + (c.late ? " (its last message came late)" : "")); return; }
+    if (LG && LG.station) Object.assign(qso, LG.station());          // the park being activated
     try {
       const L = window.Logbook;
       if (!L || !L.add) throw new Error("The logbook is not available on this page.");

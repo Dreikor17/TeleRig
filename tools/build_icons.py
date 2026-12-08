@@ -49,7 +49,7 @@ ICONS = [
     "square", "eye", "eye-off", "ellipsis", "lock",
 ]
 # TeleRig's own icons (frontend/icons/): the WSJT-X bridge, full screen, pause / resume, record, SSTV.
-OWN_ICONS = ["tr-bridge", "tr-fullscreen", "tr-fullscreen-exit", "tr-pause", "tr-play", "tr-record", "tr-sstv"]
+OWN_ICONS = ["tr-bridge", "tr-fullscreen", "tr-fullscreen-exit", "tr-pause", "tr-play", "tr-record", "tr-sstv", "tr-log"]
 # The sign-in / change-password pages get only these (inline, no /static).
 AUTH_ICONS = ["radio-tower", "log-in", "key-round", "triangle-alert", "info", "eye", "eye-off", "sun", "moon"]
 

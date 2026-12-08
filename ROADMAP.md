@@ -8,6 +8,19 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
 ## Done
 
 ### The VFO with its meter, typing a frequency; SSTV: no false pictures, a viewer (unreleased)
+- **Log contact: a card that pops up, and exports for QRZ and POTA.** The top bar's **Log contact** key
+  opens a card filled in from the radio (frequency, mode, the time in UTC): type the call, the reports,
+  and anything else (grid, name, their state, their park, your park and state, a note) and Save. When an
+  FT8 contact is confirmed (both reports in) the card pops up with it filled in to check and save; FT8's
+  **Done** setting can log it at once instead, or not at all. The card is not a modal (FT8 keeps going,
+  the top bar and its STOP stay clear), it does not take the focus when FT8 opens it, and contacts that
+  arrive while one is open wait in a queue (the key shows how many) that a reload keeps. **My park**
+  stays filled in until you clear it, and the card shows today's count against the 10 an activation
+  needs. The LOG tab's **Export**: all contacts (ADIF), **QRZ.com** (New: only what no earlier QRZ file
+  had, or All, for the QRZ logbook's ADIF import), and **Parks on the Air**: one file per park and UTC
+  day, named as POTA asks (`CALL@US-1234-20261208.adi`), with MY_SIG/MY_SIG_INFO, STATION_CALLSIGN and
+  OPERATOR on every record and one record per park for a park-to-park contact; a two-fer is one file
+  per park. TeleRig uploads nothing itself.
 - **One account, named by your callsign.** TeleRig has one account, the station's: its name is your
   callsign, which is your sign-in, the call FT8 and CW's quick keys send, and the call the logbook
   records (CW's "Your call" field now just shows it). A new install still starts with `admin` /
@@ -41,7 +54,7 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   every device sees them. FT8 logs its own (their call and grid, both reports, the times, the dial plus
   the audio frequency, your call and grid); **Add** logs any other by hand, with the radio's frequency,
   mode and the time filled in; the X deletes one at the second click. **ADIF** downloads the whole log
-  for LoTW, QRZ, Club Log or any logger. The same call on the same band and mode within 10 minutes is
+  for LoTW, QRZ, Club Log or any logger (now in the Export panel, above). The same call on the same band and mode within 10 minutes is
   one contact. Up to 20,000 contacts per account.
 - **The ATAS keys are hidden on the FT-991A.** Keyed over CAT, it refuses UP and DN (`?;`) and the antenna
   doesn't move (the operator's timed test, 2026‑12‑07), so the keys did nothing; TeleRig's own ATAS tune
@@ -687,8 +700,9 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
 - **FT8 sending, next steps** — a TX offset for a slow audio path (DT seen by others), picking a quiet TX
   frequency from the list, compound calls (W9XYZ/P works; a prefix like VE3/W9XYZ goes as free text),
   calls spotted on the waterfall, worked-before marks from the log.
-- **Logbook, next steps** — its own panel, ADIF import, uploads to LoTW / QRZ / Club Log (opt-in),
-  editing a contact, a search.
+- **Logbook, next steps** — its own panel, ADIF import, uploads to LoTW / QRZ / Club Log (opt-in; today
+  the Export files are taken there by hand), editing a contact, a search, the logger card offered by
+  CW and RTTY too.
 - **More overlay tools** over the waterfall (the framework is in place) — e.g. a tuning/zero-beat aid,
   memory keyer.
 - **Tone / DTCS** — DTCS on the Icoms (the IC-9700 has it over CI-V: 16 4B, 1B 02) + an editable

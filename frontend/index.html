@@ -55,6 +55,9 @@
       <button id="bridgeBtn" class="tb-btn bridge-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="bridgePop" title="WSJT-X bridge" aria-label="WSJT-X bridge" hidden><svg class="i" aria-hidden="true"><use href="#i-tr-bridge"/></svg><span class="bridge-dot" aria-hidden="true"></span></button>
       <div id="bridgePop" class="bridge-pop" role="dialog" aria-label="WSJT-X bridge" hidden></div>
     </div>
+    <!-- #logBtn (logger.js): the Log contact card; hidden until the script binds it, and for viewers. Its count
+         is the contacts offered (FT8) and not yet saved or discarded. -->
+    <button id="logBtn" class="tb-btn log-btn" type="button" aria-expanded="false" aria-controls="logCard" title="Log a contact" hidden><svg class="i" aria-hidden="true"><use href="#i-tr-log"/></svg><span class="log-btn-lbl">Log contact</span><span class="log-btn-count" id="logBtnCount" hidden></span></button>
     <button id="fullBtn" class="tb-btn desk-only" type="button" aria-pressed="false" title="Full screen (keeps the screen awake)" aria-label="Full screen" hidden><svg class="i" aria-hidden="true"><use href="#i-tr-fullscreen"/></svg></button>
     <button id="arrangeBtn" class="tb-btn desk-only" type="button" aria-pressed="false" title="Arrange panels" aria-label="Arrange panels"><svg class="i" aria-hidden="true"><use href="#i-layout-grid"/></svg></button>
     <button id="themeBtn" class="tb-btn desk-only" type="button" title="Theme" aria-label="Theme"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
@@ -82,6 +85,39 @@
     <time id="utcClock" class="utc-clock" title="UTC time"></time>
   </nav>
 </header>
+
+<!-- the Log contact card (logger.js): not a modal; under the top bar, never over it (its STOP) -->
+<section class="log-card" id="logCard" role="dialog" aria-modal="false" aria-labelledby="lcTitle" hidden>
+  <div class="lc-head">
+    <b id="lcTitle">Log contact</b>
+    <span class="lc-src" id="lcSrc"></span>
+    <button type="button" class="lc-x" id="lcClose" title="Close (anything waiting stays waiting)" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="lc-tags"><span class="lc-park" id="lcPark" hidden></span><span class="lc-waiting" id="lcWaiting" hidden></span></div>
+  <form id="lcForm" autocomplete="off" novalidate>
+    <div class="lc-grid">
+      <label class="lc-call">Call <input type="text" id="lcCall" maxlength="16" spellcheck="false" autocapitalize="characters"></label>
+      <label class="lc-span2">UTC <input type="text" id="lcTime" spellcheck="false" placeholder="YYYY-MM-DD HH:MM"></label>
+      <label>MHz <input type="text" id="lcMhz" inputmode="decimal" spellcheck="false"></label>
+      <label>Mode <select id="lcMode"></select></label>
+      <label>Sent <input type="text" id="lcSent" maxlength="8" spellcheck="false" autocapitalize="characters"></label>
+      <label>Rcvd <input type="text" id="lcRcvd" maxlength="8" spellcheck="false" autocapitalize="characters"></label>
+      <label>Grid <input type="text" id="lcGrid" maxlength="8" spellcheck="false"></label>
+      <label>State <input type="text" id="lcState" maxlength="4" spellcheck="false" autocapitalize="characters" title="Their state or province, as WI or ON"></label>
+      <label class="lc-span2">Name <input type="text" id="lcName" maxlength="64"></label>
+      <label class="lc-span2">Their park <input type="text" id="lcPota" maxlength="60" spellcheck="false" autocapitalize="characters" placeholder="US-1234" title="Park to park: the park the other station is in (Parks on the Air)"></label>
+      <label class="lc-span2">My park <input type="text" id="lcMyPota" maxlength="60" spellcheck="false" autocapitalize="characters" placeholder="US-1234" title="The park you are activating (a two-fer: US-1234, US-5678). It stays filled in for the next contacts until you clear it"></label>
+      <label>My state <input type="text" id="lcMyState" maxlength="4" spellcheck="false" autocapitalize="characters" title="Your state or province at the park, as WI (POTA asks for it)"></label>
+      <label class="lc-span3">Note <input type="text" id="lcNote" maxlength="200"></label>
+    </div>
+    <div class="lc-keys">
+      <span class="lc-err" id="lcErr" aria-live="polite"></span>
+      <button type="button" class="key sm" id="lcDiscard">Discard</button>
+      <button type="submit" class="key sm lc-save" id="lcSave">Save</button>
+    </div>
+  </form>
+</section>
+
 <div class="tr-overlays" id="overlays">
   <div id="linkBanner" class="link-banner" role="alert" hidden></div>
   <div id="notices" class="notices" aria-live="polite"></div>
@@ -742,7 +778,8 @@
                 <option value="auto">the next slot</option><option value="0">:00 / :30</option><option value="1">:15 / :45</option></select></label>
               <label>Retries <select id="ft8Retries" title="How many times a message goes out with no answer before the contact is dropped (RR73 and 73 go once)">
                 <option>3</option><option>4</option><option>5</option><option selected>6</option><option>8</option><option>10</option><option>12</option><option>15</option></select></label>
-              <label class="dm-check"><input type="checkbox" id="ft8AutoLog" checked> Log each contact when it's done</label>
+              <label>Done <select id="ft8LogMode" title="When both reports are in (the contact is confirmed): show it in the Log contact card to check and save, log it at once, or don't log it">
+                <option value="ask" selected>show the logger</option><option value="auto">log it at once</option><option value="off">don't log</option></select></label>
               <label class="sl ft8-level" title="The audio level sent to the radio: set it so the ALC barely moves"><span>Level</span><input type="range" min="5" max="100" step="1" id="ft8TxLevel" value="50"><b class="sl-val" id="ft8TxLevelVal">50%</b></label>
             </div>
             <p class="dm-note">Your callsign is your account's name (account menu, Change callsign…). Slots follow this computer's clock: keep it right to about a second.</p>
@@ -753,27 +790,25 @@
       <div id="dmPaneLog" role="tabpanel" aria-labelledby="dmLog" hidden>
         <div class="dm-bar">
           <span class="log-count" id="logCount"></span>
-          <button type="button" class="key sm" id="logAdd" title="Log a contact by hand: the radio's frequency and mode filled in">Add</button>
-          <button type="button" class="key sm" id="logExport" title="Download the whole log as an ADIF file (for LoTW, QRZ, Club Log, any logger)">ADIF</button>
+          <button type="button" class="key sm" id="logAdd" title="Log a contact by hand (the Log contact card): the radio's frequency and mode filled in">Add</button>
+          <button type="button" class="key sm tog" id="logExport" aria-pressed="false" aria-controls="logExportPane" title="Download the log: everything, for QRZ.com, or a park's file for Parks on the Air">Export</button>
         </div>
-        <form class="log-form" id="logForm" hidden autocomplete="off">
-          <div class="log-form-grid">
-            <label>Call <input type="text" id="logCall" maxlength="16" spellcheck="false" required></label>
-            <label>Mode <select id="logMode"></select></label>
-            <label>MHz <input type="text" id="logMhz" inputmode="decimal" spellcheck="false" required></label>
-            <label>UTC <input type="text" id="logTime" spellcheck="false" placeholder="YYYY-MM-DD HH:MM" required></label>
-            <label>Sent <input type="text" id="logSent" maxlength="8" spellcheck="false"></label>
-            <label>Rcvd <input type="text" id="logRcvd" maxlength="8" spellcheck="false"></label>
-            <label>Grid <input type="text" id="logGrid" maxlength="8" spellcheck="false"></label>
-            <label>Name <input type="text" id="logName" maxlength="64"></label>
-            <label class="log-wide">Note <input type="text" id="logNote" maxlength="200"></label>
+        <!-- the exports (logbook.js): ADIF files, downloaded; TeleRig sends nothing anywhere itself -->
+        <div class="log-export" id="logExportPane" hidden>
+          <div class="lx-row">
+            <span class="lx-what"><b>All contacts</b><span>ADIF, for LoTW (through TQSL), Club Log or another logger</span></span>
+            <button type="button" class="key sm" id="lxAll">Download</button>
           </div>
-          <div class="dm-bar log-form-keys">
-            <span class="log-err" id="logErr" aria-live="polite"></span>
-            <button type="button" class="key sm" id="logCancel">Cancel</button>
-            <button type="submit" class="key sm" id="logSave">Save</button>
+          <div class="lx-row">
+            <span class="lx-what"><b>QRZ.com</b><span id="lxQrzNote">For your QRZ logbook's ADIF import</span></span>
+            <button type="button" class="key sm" id="lxQrzNew" title="Only the contacts not in an earlier QRZ file">New</button>
+            <button type="button" class="key sm" id="lxQrzAll" title="Every contact (QRZ skips the ones it already has)">All</button>
           </div>
-        </form>
+          <div class="lx-row lx-pota-head">
+            <span class="lx-what"><b>Parks on the Air</b><span>One file per park and UTC day, named as POTA asks; upload it at pota.app</span></span>
+          </div>
+          <div class="lx-pota" id="lxPota" role="list" aria-label="Parks you logged from"></div>
+        </div>
         <div class="dm-screen log-list" id="logList" role="list" aria-label="Logged contacts, newest first"></div>
         <p class="dm-status" id="logStatus" aria-live="polite"></p>
       </div>
@@ -836,6 +871,7 @@
 <script src="/static/ft8-qso.js"></script>
 <script src="/static/ft8-tx.js"></script>
 <script src="/static/logbook.js"></script>
+<script src="/static/logger.js"></script>
 <script src="/static/rtty.js"></script>
 <script src="/static/digital.js"></script>
 <script src="/static/account.js"></script>
