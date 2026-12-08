@@ -1,7 +1,7 @@
 /* TeleRig — Administration (spec §5.4, §2.17-§2.19, E10): the admin modal, built on first open in
  * #modalRoot with the TR.modal shell from account.js.
  *
- * Tabs: Users · Access · Remote · Radio & audio · WSJT-X bridge · Activity · Lockouts. Every request goes through
+ * Tabs: Access · Remote · Radio & audio · WSJT-X bridge · Activity · Lockouts. Every request goes through
  * TR.api to the /api/admin/* routes (§2.17). A 403 reauth_required opens the sudo prompt ("Confirm
  * your password to continue", §2.18) and the call is retried ONCE. Mutating controls carry
  * data-mut: all of them are disabled while one request is pending (8 s fallback), and the result is
@@ -86,7 +86,7 @@
   }
 
   // ---- state ---------------------------------------------------------------------------------------
-  const TABS = [["users", "Users"], ["access", "Access"], ["remote", "Remote"], ["audio", "Radio & audio"],
+  const TABS = [["access", "Access"], ["remote", "Remote"], ["audio", "Radio & audio"],
                 ["bridge", "WSJT-X bridge"], ["activity", "Activity"], ["lockouts", "Lockouts"], ["update", "Update"]];
   const TAB_KEY = "telerig.admin.tab";
   let M = null;                          // the modal shell (built on first open)
@@ -94,20 +94,6 @@
   let panel = null, resultEl = null, sudoLayer = null;
   let cur = null, renderSeq = 0;         // the open tab; a newer render supersedes an older async one
   let timers = [];                       // the open tab's intervals (sessions poll, on-air clock)
-  // A temporary password is shown exactly ONCE. `secret` holds it only until the next Users render
-  // takes it (secretPanel); from then on it lives only in that panel. The panel goes away on Done and
-  // on ANY later render (a role change, another action, a refresh, the tab switch, closing the
-  // dialog): scrubSecret() then blanks the shown text and drops the value, so a re-render can never
-  // show it again.
-  let secret = null;
-  let shownSecret = null;                // {s, code}: the one on screen
-  function scrubSecret() {
-    if (!shownSecret) return;
-    shownSecret.s.pw = null;
-    shownSecret.code.textContent = "";
-    shownSecret = null;
-  }
-
   function clearTimers() {                // leaving a tab (or closing): its intervals and any STOP arm end
     for (const t of timers) clearInterval(t);
     timers = [];
@@ -276,17 +262,13 @@
   function onClosed() {
     clearTimers();
     renderSeq++;
-    secret = null;                                    // shown once: gone with the dialog
-    scrubSecret();
     if (sudoLayer) sudoLayer.cancel();
     say("");
     if (panel) panel.textContent = "";
     cur = null;
   }
   function select(id, opts) {
-    if (!TABS.some((t) => t[0] === id)) id = "users";
-    if (cur !== id) secret = null;                    // leaving the tab ends the one-time display
-    scrubSecret();                                    // every re-render ends it too (shown once)
+    if (!TABS.some((t) => t[0] === id)) id = "access";
     clearTimers();
     cur = id;
     try { sessionStorage.setItem(TAB_KEY, id); } catch (_) {}
@@ -325,7 +307,7 @@
     M.open();
     let t = tab;
     if (!t) { try { t = sessionStorage.getItem(TAB_KEY); } catch (_) {} }
-    if (!wasOpen || t !== cur || opts) select(t || "users", opts);
+    if (!wasOpen || t !== cur || opts) select(t || "access", opts);
     if (tabBtns[cur]) tabBtns[cur].focus();
   }
   function close() { if (M) M.close(); }
@@ -351,202 +333,9 @@
   }
 
   // =====================================================================================================
-  // Users
+  // Row actions (the Sessions tab): one inline panel under a row at a time. TeleRig has one account
+  // (2026-12-08): the Users tab is gone; its account is the station's, named by its callsign.
   // =====================================================================================================
-  const ROLES = ["viewer", "operator", "admin"];
-  const ROLE_TEXT = { viewer: "watch & listen, can't change the radio", operator: "operate & transmit, connect",
-                      admin: "operator + users & settings" };
-  const CALL_RE = /^[A-Za-z0-9/_-]{2,32}$/;
-  function canonical(raw) {
-    const n = String(raw || "").trim();
-    return CALL_RE.test(n) && /[A-Za-z0-9]/.test(n) ? n.toUpperCase() : null;
-  }
-  function pwProblem(pw) {
-    const n = bytes(pw);
-    return n < 8 || n > 72 ? "Password must be 8–72 bytes (this one is " + n + ")." : null;
-  }
-  // "Generate" (server-made temporary password, the default) or "Type one" (8-72 bytes)
-  let pwSeq = 0;
-  function pwChoice() {
-    const name = "admPw" + (++pwSeq);
-    const gen = h("input", { type: "radio", name, value: "gen", checked: true });
-    const typ = h("input", { type: "radio", name, value: "type" });
-    const field = h("input", { type: "text", class: "tm-input tm-pwfield", autocomplete: "off", spellcheck: "false", maxlength: "128",
-                               placeholder: "8–72 characters", disabled: true, "aria-label": "Temporary password to set" });
-    gen.addEventListener("change", () => { field.value = ""; field.disabled = true; });
-    typ.addEventListener("change", () => { field.disabled = false; field.focus(); });
-    const el = h("div", { class: "tm-pwmode", role: "radiogroup", "aria-label": "Temporary password" },
-      h("label", { class: "tm-radio" }, gen, "Generate"),
-      h("label", { class: "tm-radio" }, typ, "Type one:"), field);
-    return { el, typed: () => (typ.checked ? field.value : null) };
-  }
-  function secretPanel() {
-    if (!secret) return null;
-    const s = secret;
-    secret = null;                                    // taken: no later render can show it again
-    scrubSecret();
-    const lines = [h("b", { text: s.what === "added" ? s.user + " was added as " + s.role + "."
-                                                       : s.user + "'s password was reset — their open sessions ended." })];
-    if (s.pw) {
-      const copyB = btn("Copy", { icon: "copy", cls: "sm", on: () => { if (s.pw) copyText(s.pw, copyB); } });
-      const code = h("code", { class: "tm-secret", text: s.pw });
-      shownSecret = { s, code };
-      lines.push(h("div", { class: "tm-secret-row" }, h("span", { text: "Temporary password (shown once): " }),
-                   code, copyB));
-    } else if (s.typed) {
-      lines.push(note("The password you typed is set."));
-    }
-    lines.push(note(s.must_change ? "They choose their own password at their first sign-in."
-                                  : "They keep this password (no change required)."));
-    const el = h("div", { class: "tm-box ok tm-secret-panel", role: "status" }, lines);
-    el.append(h("div", { class: "tm-actions" }, btn("Done", { on: () => { secret = null; scrubSecret(); el.remove(); } })));
-    return el;
-  }
-
-  let addOpen = false;
-  function addUserForm() {
-    const callIn = h("input", { type: "text", id: "admNewUser", class: "tm-input tm-call", maxlength: "32", spellcheck: "false",
-                                autocomplete: "off", autocapitalize: "characters", placeholder: "N0CALL", pattern: "[A-Za-z0-9/_-]{2,32}" });
-    const callErr = h("div", { class: "tm-ferr", hidden: true });
-    const roleSel = h("select", { id: "admNewRole", class: "tm-select" },
-                      ROLES.map((r) => h("option", { value: r, text: r + " — " + ROLE_TEXT[r] })));
-    roleSel.value = "viewer";                        // F13: new users default to viewer
-    const pw = pwChoice();
-    const pwErr = h("div", { class: "tm-ferr", hidden: true });
-    const mc = h("input", { type: "checkbox", checked: true });
-    const formErr = h("div", { class: "tm-ferr", hidden: true });
-    const go = h("button", { type: "submit", class: "ctl-btn primary", "data-mut": true }, TR.icon("plus"), "Add user");
-    const cancel = btn("Cancel", { on: () => { addOpen = false; form.remove(); toggle.setAttribute("aria-expanded", "false"); } });
-    const form = h("form", { class: "tm-card tm-addform", novalidate: true },
-      h("div", { class: "tm-grid2" },
-        h("div", { class: "tm-field" }, h("label", { class: "tm-label", for: "admNewUser", text: "Callsign" }), callIn, callErr),
-        h("div", { class: "tm-field" }, h("label", { class: "tm-label", for: "admNewRole", text: "Role" }), roleSel)),
-      h("div", { class: "tm-field" }, h("span", { class: "tm-label", text: "Password" }), pw.el, pwErr),
-      h("label", { class: "tm-check1" }, mc, "Require a new password at first sign-in"),
-      formErr,
-      h("div", { class: "tm-actions" }, cancel, go));
-    const show = (el, t) => { el.textContent = t; el.hidden = !t; };
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      show(callErr, ""); show(pwErr, ""); show(formErr, "");
-      const name = canonical(callIn.value);
-      if (!name) { show(callErr, "Use 2–32 letters, digits, / _ -"); callIn.focus(); return; }
-      const typed = pw.typed();
-      if (typed !== null) { const p = pwProblem(typed); if (p) { show(pwErr, p); return; } }
-      const body = { user: name, role: roleSel.value, must_change: mc.checked };
-      if (typed !== null) body.password = typed;
-      const r = await act(() => api("/api/admin/users", { method: "POST", json: body }), (d) => (d.user || name) + " added.");
-      if (!r.ok) {
-        const er = r.err || {};
-        if (er.field === "user" || er.code === "exists") show(callErr, errText(er));
-        else if (er.field === "password") show(pwErr, errText(er));
-        else if (er.code !== "cancelled") show(formErr, errText(er));
-        return;
-      }
-      secret = { what: "added", user: r.data.user || name, role: body.role, pw: r.data.temp_password || null,
-                 typed: typed !== null, must_change: mc.checked };
-      addOpen = false;
-      rerender();
-    });
-    // the toggle is created by the caller; bound below
-    let toggle = null;
-    form._bindToggle = (t) => { toggle = t; };
-    return form;
-  }
-
-  async function renderUsers(p, seq) {
-    p.append(loading());
-    const j = await TR.api("/api/admin/users");
-    if (!alive(seq)) return;
-    p.textContent = "";
-    const me = j.me, users = Array.isArray(j.users) ? j.users : [];
-    const admins = users.filter((u) => u.role === "admin").length;
-    const sp = secretPanel();
-    if (sp) p.append(sp);
-    const toggle = btn("Add user", { icon: "plus", id: "admAddUser" });
-    toggle.setAttribute("aria-expanded", addOpen ? "true" : "false");
-    const bar = h("div", { class: "tm-toolbar" }, toggle,
-      h("span", { class: "tm-hint", text: users.length + " account" + (users.length === 1 ? "" : "s") + " · roles: viewer (watch & listen) · operator (operate & transmit) · admin (users & settings)" }));
-    p.append(bar);
-    let form = null;
-    const showForm = () => {
-      form = addUserForm(); form._bindToggle(toggle);
-      bar.after(form);
-      toggle.setAttribute("aria-expanded", "true");
-      form.querySelector("#admNewUser").focus();
-    };
-    toggle.addEventListener("click", () => {
-      if (form && form.isConnected) { form.remove(); addOpen = false; toggle.setAttribute("aria-expanded", "false"); return; }
-      addOpen = true; showForm();
-    });
-    if (addOpen) { form = addUserForm(); form._bindToggle(toggle); bar.after(form); }
-
-    const table = h("table", { class: "tm-table tm-users" },
-      h("thead", null, h("tr", null, h("th", { text: "Callsign" }), h("th", { text: "Role" }), h("th", { text: "Status" }),
-                                     h("th", { text: "Last sign-in" }), h("th", null, h("span", { class: "sr-only", text: "Actions" })))));
-    const tb = h("tbody");
-    for (const u of users) tb.append(userRow(u, me, admins));
-    table.append(tb);
-    p.append(table);
-  }
-
-  function userRow(u, me, admins) {
-    const mine = u.user === me;
-    const lastAdmin = u.role === "admin" && admins <= 1;
-    const tr = h("tr", { dataset: { user: u.user } });
-    // role
-    const roleErr = h("div", { class: "tm-ferr", hidden: true });
-    const roleSel = h("select", { class: "tm-select", "aria-label": "Role of " + u.user, "data-mut": mine ? null : true, disabled: mine,
-                                  title: mine ? "You can't change your own role" : "Change the role — their open sessions end" },
-                      ROLES.map((r) => h("option", { value: r, text: r })));
-    roleSel.value = u.role;
-    roleSel.addEventListener("change", async () => {
-      const to = roleSel.value;
-      roleErr.hidden = true;
-      const r = await act(() => api("/api/admin/users/" + u.uid, { method: "PATCH", json: { role: to } }),
-                          u.user + " is now " + to + " — their open sessions ended.");
-      if (!r.ok) {
-        roleSel.value = u.role;
-        if (r.err && r.err.code !== "cancelled") { roleErr.textContent = errText(r.err); roleErr.hidden = false; }
-        return;
-      }
-      rerender();
-    });
-    // status chips
-    const chips = h("div", { class: "tm-chips" },
-      mine ? chip("you", "me") : null,
-      u.must_change ? chip("must change pw", "warn") : null,
-      u.default_pw ? chip("default", "warn") : null,
-      u.migrated_v1 ? chip("migrated", "info") : null,
-      u.online > 0 ? chip("● online ×" + u.online, "ok") : null,
-      u.on_air ? chip("ON AIR", "danger") : null,
-      u.locked_until ? chip("locked until " + hhmm(u.locked_until), "danger") : null);
-    // actions
-    const actions = h("div", { class: "tm-rowacts" },
-      btn("Reset password", { cls: "sm", icon: "key-round", disabled: mine, title: mine ? "Use Change password (user menu) for your own account" : null,
-                              on: () => sub(tr, "reset", () => resetPanel(u)) }),
-      btn("Sign out everywhere", { cls: "sm", icon: "log-out", disabled: mine, title: mine ? "Use Sign out everywhere in your user menu" : "Sign " + u.user + " out on every device",
-                        on: () => sub(tr, "signout", () => confirmPanel("Sign " + u.user + " out on every device? Their open sessions end now.",
-                          "Sign out everywhere", "log-out", () => api("/api/admin/users/" + u.uid + "/signout", { method: "POST" }),
-                          (d) => u.user + " signed out (" + (d.kicked || 0) + " open session" + (d.kicked === 1 ? "" : "s") + " closed).")) }),
-      u.locked_until ? btn("Unlock", { cls: "sm", icon: "lock", mut: true,
-                                       on: async () => { const r = await act(() => api("/api/admin/users/" + u.uid + "/unlock", { method: "POST" }), u.user + " unlocked.");
-                                                          if (r.ok) { rerender(); refreshLockNotice(); } } }) : null,
-      btn("Reset layout", { cls: "sm", icon: "rotate-ccw",
-                            on: () => sub(tr, "layout", () => confirmPanel("Reset " + u.user + "'s panel layout to the default (desktop and phone)? It applies at their next page load.",
-                              "Reset layout", "rotate-ccw", () => api("/api/admin/users/" + u.uid + "/layout", { method: "DELETE" }),
-                              u.user + "'s layout was reset.")) }),
-      btn("Delete", { cls: "sm danger-ghost", icon: "x", disabled: mine || lastAdmin,
-                      title: mine ? "You can't delete your own account" : (lastAdmin ? "There must be at least one admin" : "Delete " + u.user),
-                      on: () => sub(tr, "delete", () => deletePanel(u)) }));
-    tr.append(
-      h("td", { "data-label": "Callsign", class: "tm-call" }, h("b", { text: u.user })),
-      h("td", { "data-label": "Role" }, roleSel, roleErr),
-      h("td", { "data-label": "Status" }, chips),
-      h("td", { "data-label": "Last sign-in", title: u.last_login ? stamp(u.last_login) : "never signed in", text: rel(u.last_login) }),
-      h("td", { "data-label": "Actions" }, actions));
-    return tr;
-  }
   // one inline action panel under a row at a time
   function sub(tr, kind, make) {
     const next = tr.nextElementSibling;
@@ -572,49 +361,6 @@
     el.append(h("div", { class: "tm-actions" }, btn("Cancel", { on: () => closeSub(el) }), ok));
     return el;
   }
-  function resetPanel(u) {
-    const pw = pwChoice();
-    const mc = h("input", { type: "checkbox", checked: true });
-    const err = h("div", { class: "tm-ferr", hidden: true });
-    const el = h("div", { class: "tm-subpanel" },
-      h("p", { class: "tm-note", text: "Reset " + u.user + "'s password. Their open sessions end now." }),
-      pw.el, h("label", { class: "tm-check1" }, mc, "Require a new password at first sign-in"), err);
-    const go = btn("Reset password", { icon: "key-round", cls: "primary", mut: true, on: async () => {
-      err.hidden = true;
-      const typed = pw.typed();
-      if (typed !== null) { const p = pwProblem(typed); if (p) { err.textContent = p; err.hidden = false; return; } }
-      const body = { must_change: mc.checked };
-      if (typed !== null) body.password = typed;
-      const r = await act(() => api("/api/admin/users/" + u.uid + "/reset_password", { method: "POST", json: body }),
-                          u.user + "'s password was reset.");
-      if (!r.ok) { if (r.err && r.err.code !== "cancelled") { err.textContent = errText(r.err); err.hidden = false; } return; }
-      secret = { what: "reset", user: u.user, pw: r.data.temp_password || null, typed: typed !== null, must_change: mc.checked };
-      rerender();
-    } });
-    el.append(h("div", { class: "tm-actions" }, btn("Cancel", { on: () => closeSub(el) }), go));
-    return el;
-  }
-  function deletePanel(u) {
-    const input = h("input", { type: "text", class: "tm-input tm-call", spellcheck: "false", autocomplete: "off",
-                               "aria-label": "Type " + u.user + " to confirm", placeholder: u.user });
-    const err = h("div", { class: "tm-ferr", hidden: true });
-    const go = btn("Delete " + u.user, { icon: "x", cls: "danger", disabled: true, on: async () => {
-      if (input.value.trim().toUpperCase() !== u.user) return;
-      const r = await act(() => api("/api/admin/users/" + u.uid, { method: "DELETE" }), u.user + " was deleted.");
-      if (r.ok) { closeSub(el); rerender(); return; }
-      if (r.err && r.err.code !== "cancelled") { err.textContent = errText(r.err); err.hidden = false; }
-    } });
-    input.addEventListener("input", () => {
-      const okv = input.value.trim().toUpperCase() === u.user;
-      go.disabled = !okv;
-      if (okv) go.setAttribute("data-mut", ""); else go.removeAttribute("data-mut");
-    });
-    const el = h("div", { class: "tm-subpanel" },
-      h("p", { class: "tm-note", text: "Delete " + u.user + "? This removes the account and its panel layout and ends their sessions. Type the callsign to confirm." }),
-      input, err, h("div", { class: "tm-actions" }, btn("Cancel", { on: () => closeSub(el) }), go));
-    return el;
-  }
-
   // =====================================================================================================
   // Access: allowed names (Host check) and allowed origins (I15, F21, G-18)
   // =====================================================================================================
@@ -1472,7 +1218,7 @@
     else if (job.steps && job.steps.length) progress.append(upSteps(job));
   }
 
-  const RENDER = { users: renderUsers, access: renderAccess, remote: renderRemote, audio: renderAudio,
+  const RENDER = { access: renderAccess, remote: renderRemote, audio: renderAudio,
                    bridge: renderBridge, activity: renderActivity, lockouts: renderLockouts, update: renderUpdate };
 
   // ---- entry points --------------------------------------------------------------------------------------

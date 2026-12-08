@@ -1796,6 +1796,7 @@ routes = [
     Route("/api/auth_status", account_api.api_auth_status),
     Route("/api/me", account_api.api_me),
     Route("/api/me/password", account_api.api_me_password, methods=["POST"]),
+    Route("/api/me/callsign", account_api.api_me_callsign, methods=["POST"]),
     Route("/api/me/signout_all", account_api.api_me_signout_all, methods=["POST"]),
     Route("/api/me/layout", account_api.api_me_layout_get, methods=["GET"]),
     Route("/api/me/layout", account_api.api_me_layout_put, methods=["PUT"]),

@@ -10,8 +10,8 @@ and **FT-891**; adding a radio is just a new profile.
 
 It includes a built-in **simulator**, so the whole interface and waterfall run
 with no radio attached. Connect over **USB** (CI-V or CAT) or **LAN** (Icom
-RS-BA1) when you're ready. Everyone **signs in** — viewers, operators and admins —
-and only one operator transmits at a time.
+RS-BA1) when you're ready. You **sign in** with your callsign: TeleRig has one account, the
+station's, and only one connection transmits at a time.
 
 > This repo was previously two apps (`icom-webop` for the IC-9700 and
 > `ic7300mk2-webop`). They were merged into **Radio WebOp**, since renamed **TeleRig**.
@@ -54,9 +54,10 @@ and only one operator transmits at a time.
   radio TeleRig holds, including an Icom on its LAN port. Off by default, receive-only until an
   admin allows transmit, and bound by the same one-transmitter rule, STOP and 120 s limit as a
   browser. See [docs/WSJTX-BRIDGE.md](docs/WSJTX-BRIDGE.md).
-- **One transmitter, many users** — accounts with roles (viewer / operator / admin); one
-  connection owns TX at a time, the others see **ON AIR · *callsign*** and get "busy", and any
-  operator can stop a transmission with a two-tap **STOP**. Every TX session is logged.
+- **One account, one transmitter** — the account is named by your callsign, which every mode
+  sends (FT8, CW's quick keys) and the logbook records. Sign in from as many devices as you like:
+  one connection owns TX at a time, the others see **ON AIR · *callsign*** and get "busy", and any
+  of them can stop a transmission with a two-tap **STOP**. Every TX session is logged.
 - **Levels** — AF, RF, SQL, RF power and mic gain; a real-time S-meter and TX
   meters. Power and levels are **read from the rig on connect**, so the panel
   mirrors the radio rather than overriding it.
@@ -93,7 +94,7 @@ and only one operator transmits at a time.
    **"TeleRig" desktop shortcut**. Re-run it anytime to **update**.
 2. Double-click the **desktop shortcut** (or **`run.bat`**) to start it — your browser
    opens at <http://localhost:8700>. On the first run it opens the sign-in page with a
-   one-time setup code; see [Sign-in & users](#sign-in--users).
+   one-time setup code; see [Sign-in](#sign-in).
 
 No Python or command line needed. `install.bat` is safe to run again; on a git checkout it
 also pulls the latest code before updating dependencies.
@@ -150,21 +151,19 @@ Sign in, pick your **radio model**, choose a transport (Simulator / a COM port /
   no firewall holes, no self-signed cert. Do **not** use `tailscale funnel` (which
   exposes it to the public internet). See [docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md).
 
-## Sign-in & users
+## Sign-in
 
-Everyone signs in, on the radio PC too. Each account has a **role**:
+You sign in, on the radio PC too. TeleRig has **one account**: the station's, named by your
+**callsign**. It is your sign-in and the call TeleRig sends (FT8, CW's quick keys) and logs, and it
+can do everything, from any device; settings and updates ask for the password again first.
 
-- **viewer** — watch and listen (panel, scope, meters, RX audio, menu values); can't change the radio;
-- **operator** — operate and **transmit**, connect/disconnect the current radio;
-- **admin** — operator + users, access lists, remote access, radio/audio pins, critical menu
-  settings, the activity log and lockouts.
-
-**First sign-in, on the radio PC.** A new install has one account, `admin` / `admin`, which works
-only on the host PC itself (`http://localhost:8700`) together with the one-time **setup code** the
-TeleRig window prints; the launcher opens the sign-in page with the code filled in, and you choose
-a new password right away. From other devices the default password never works. Forgot the admin
-password or locked out? On the host PC run `run.bat --reset-admin` (Windows) or
-`python3 run.py --reset-admin` (elsewhere). Upgrading from Radio WebOp, an old shared remote-access
+**First sign-in, on the radio PC.** A new install starts with `admin` / `admin`, which works only on
+the host PC itself (`http://localhost:8700`) together with the one-time **setup code** the TeleRig
+window prints; the launcher opens the sign-in page with the code filled in. Next you enter your
+callsign and choose a password: from then on you sign in with your callsign. From other devices the
+default password never works. To change the callsign later: the user menu → *Change callsign…*
+(your layout, memories and logbook move with it). Forgot the password or locked out? On the host
+PC run `run.bat --reset-admin` (Windows) or `python3 run.py --reset-admin` (elsewhere). Upgrading from Radio WebOp, an old shared remote-access
 password becomes the admin password — with admin rights only on the host PC until you change it
 there. Details: [docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md).
 
@@ -174,12 +173,11 @@ unlocks the layout: drag a card by its header, resize it from its edges, use the
 Undo). Press Esc or *Done* to finish. Collapsing a card (its chevron) works any time. Your layout is
 stored on the server for your account, one for desktop and one for phone.
 
-**Administration** (the shield in the top bar, or the user menu; admins only): **Users** (add by
-callsign, role, temporary password shown once, reset password, sign out everywhere, delete),
-**Access** (allowed host names and origins), **Remote** (Tailscale Serve), **Radio & audio** (the
-radio's pinned connection and the host sound cards), **Activity** (who is connected, who
-transmitted, the security log, download) and **Lockouts**. The user menu also has *Change password*,
-*Sign out* and *Sign out everywhere*.
+**Administration** (the shield in the top bar, or the user menu): **Access** (allowed host names
+and origins), **Remote** (Tailscale Serve), **Radio & audio** (the radio's pinned connection and the
+host sound cards), **Activity** (what is connected, who transmitted, the security log, download),
+**Lockouts** and **Update**. The user menu also has *Change callsign*, *Change password*, *Sign out*
+and *Sign out everywhere*.
 
 ## Architecture
 

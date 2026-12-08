@@ -35,7 +35,7 @@
  *
  * Quick messages: CQ, DE and 73 write a message with the operator's callsign (DigitalPanel.call()) into
  * the message field, where it can be changed; they send nothing. CQ is a whole message; DE and 73 are
- * added to what is there. With no callsign yet, CQ and DE ask for it (the field beside them).
+ * added to what is there. With no callsign yet (the account still ADMIN), CQ and DE open Change callsign….
  *
  * window.CwPanel = { busy(), summary(), text() } (digital.js: the send lock; the collapsed window's
  * summary; the chat as text, for Copy)
@@ -420,10 +420,10 @@
     const was = fresh ? "" : String(el.value || "").replace(/\s+$/, "");
     el.value = ((was ? was + " " : "") + text).slice(0, MSG_MAX);
   }
-  function askCall() {                                   // no callsign yet: its field, and why
-    const el = $("cwCall"), tr = window.TR;
-    if (el && typeof el.focus === "function") el.focus();
-    try { if (tr && typeof tr.toast === "function") tr.toast("Type your callsign first, in the field beside these keys.", "info"); } catch (_) {}
+  function askCall() {                                   // no callsign yet: the account takes one (Change callsign…)
+    const tr = window.TR;
+    try { if (tr && typeof tr.toast === "function") tr.toast("Set your callsign first: it is your account's name.", "info"); } catch (_) {}
+    try { if (window.TRAccount && window.TRAccount.changeCallsign) window.TRAccount.changeCallsign(); } catch (_) {}
   }
   const QUICK = {
     cwQCq: (c) => (c ? ["CQ CQ CQ DE " + c + " " + c + " K", true] : null),

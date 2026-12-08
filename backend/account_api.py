@@ -18,7 +18,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
-from . import accounts, audit, auth, layout_store, log_store, memory_store
+from . import accounts, audit, auth, layout_store, log_store, memory_store, user_files
 from .policy import requires
 from .ratelimit import DIRECT_LOCAL, limiter
 from .store import StoreBusy, StoreError, console
@@ -195,7 +195,8 @@ async def api_auth_status(request):
     p = getattr(request.state, "principal", None)
     if p is not None:
         return JSONResponse({"authed": True, "user": p.user, "role": p.role, "must_change": p.restricted,
-                             "default_pw": p.default_pw, "migrated_remote": p.migrated_remote},
+                             "default_pw": p.default_pw, "migrated_remote": p.migrated_remote,
+                             "callsign": p.user if accounts.is_callsign(p.user) else ""},
                             headers=NO_STORE)
     kind = None
     if auth.direct_local(request.scope):
@@ -292,11 +293,19 @@ async def api_logout(request):
 async def api_me(request):
     p = request.state.principal
     return JSONResponse({"user": p.user, "role": p.role, "perms": auth.perms_for(p.role),
-                         "migrated_remote": p.migrated_remote}, headers=NO_STORE)
+                         "migrated_remote": p.migrated_remote,
+                         "callsign": p.user if accounts.is_callsign(p.user) else ""}, headers=NO_STORE)
 
 
 MIGRATED_LOCAL_ONLY = ("Change the shared admin password on the host PC itself, or run "
                        "run.bat --reset-admin (python3 run.py --reset-admin elsewhere).")
+
+
+def keep_admin_tests() -> bool:
+    """The test harness's older tests sign in as `admin` and keep that name through the first-run
+    password change (TELERIG_TEST_KEEP_ADMIN=1, counted only with TELERIG_SIM_ONLY=1). Everywhere else
+    that change needs the station's callsign, which becomes the account's name."""
+    return auth._env_on("TELERIG_TEST_KEEP_ADMIN") and auth._env_on("TELERIG_SIM_ONLY")
 
 
 @requires("viewer", restricted_ok=True)
@@ -309,7 +318,14 @@ async def api_me_password(request):
         return body
     cur, new = body.get("current"), body.get("new")
     cur = cur if isinstance(cur, str) else ""
-    prob = accounts.password_problem(new, user=p.user, current=cur)
+    call = body.get("callsign")
+    if call is None and not accounts.is_callsign(p.user) and not keep_admin_tests():
+        return err(400, "invalid", "Enter your callsign: it becomes your sign-in.", field="callsign")
+    if call is not None:
+        call = accounts.canonical(call) if isinstance(call, str) else None
+        if not accounts.is_callsign(call):
+            return err(400, "invalid", accounts.CALL_MSG, field="callsign")
+    prob = accounts.password_problem(new, user=call or p.user, current=cur)
     if prob:
         return err(400, "invalid", prob, field="new")
     src, dl = source(request.scope)
@@ -324,9 +340,12 @@ async def api_me_password(request):
         return err(401, "invalid_credentials", "The current password is wrong.", field="current")
     try:
         new_hash = await hash_async(new)
-        u2 = await run_in_threadpool(_store_password, p.user, new_hash)
+        if call is not None and call != p.user:
+            u2 = await run_in_threadpool(_rename, p.user, call, new_hash)
+        else:
+            u2 = await run_in_threadpool(_store_password, p.user, new_hash)
     except accounts.AccountError as e:
-        return err(404 if e.code == "not_found" else 400, e.code, e.message)
+        return err(404 if e.code == "not_found" else 400, e.code, e.message, field=e.field)
     except StoreBusy:
         return err(503, "store_busy", "The account store is busy; try again.")
     except StoreError:
@@ -339,7 +358,74 @@ async def api_me_password(request):
     auth.sudo_open(p2)
     resp = JSONResponse({"ok": True, "next": "/"}, headers=NO_STORE)
     set_session_cookie(resp, request, token, exp)
-    audit.log("pw_changed", user=p.user, by=p.user, ip=auth.client_ip(request.scope))
+    if u2.name != p.user:
+        audit.log("renamed", user=u2.name, old=p.user, by=p.user, ip=auth.client_ip(request.scope))
+    audit.log("pw_changed", user=u2.name, by=u2.name, ip=auth.client_ip(request.scope))
+    return resp
+
+
+def _rename(old: str, new: str, new_hash: Optional[str] = None):
+    """The account takes its callsign as its name: its files first (user_files), then the record; the files
+    go back when the record can't move."""
+    why = user_files.check(old, new)
+    if why:
+        raise accounts.AccountError("exists", "Files for that callsign are already on this PC: " + why, "callsign")
+    if accounts.get(new) is not None and new != old:
+        raise accounts.AccountError("exists", "That callsign already has an account.", "callsign")
+    moved = user_files.move(old, new)
+    try:
+        return accounts.rename_user(old, new, new_hash=new_hash)
+    except Exception:
+        user_files.back(old, new, moved)
+        raise
+
+
+@requires("viewer")
+async def api_me_callsign(request):
+    """POST {callsign, password} -> {ok, user}: the account's name (its sign-in, the station's call on the
+    air) becomes `callsign`. Needs the password; every other session of the account ends (a new cookie
+    here). The account's layout, memories and logbook move with it."""
+    p = request.state.principal
+    if p.migrated_remote:                                       # F17
+        return err(403, "migrated_local_only", MIGRATED_LOCAL_ONLY)
+    body = await read_json(request)
+    if not isinstance(body, dict):
+        return body
+    call, pw = body.get("callsign"), body.get("password")
+    call = accounts.canonical(call) if isinstance(call, str) else None
+    pw = pw if isinstance(pw, str) else ""
+    if not accounts.is_callsign(call):
+        return err(400, "invalid", accounts.CALL_MSG, field="callsign")
+    src, dl = source(request.scope)
+    wait = limiter.check(p.user, src, direct_local=dl)
+    if wait > 0:
+        return rate_limited(wait)
+    u = accounts.get(p.user)
+    ok, _ = await verify_async(u.hash if u else None, pw)
+    if not (u and ok):
+        _record_failure(p.user, src, auth.client_ip(request.scope))
+        audit.log("login_fail", key=src, src=src, users=[p.user], reason="callsign_change")
+        return err(401, "invalid_credentials", "The password is wrong.", field="password")
+    limiter.success(p.user, src)
+    if call == p.user:
+        return JSONResponse({"ok": True, "user": p.user}, headers=NO_STORE)
+    try:
+        u2 = await run_in_threadpool(_rename, p.user, call)
+    except accounts.AccountError as e:
+        return err(404 if e.code == "not_found" else 409 if e.code == "exists" else 400, e.code, e.message,
+                   field=e.field)
+    except StoreBusy:
+        return err(503, "store_busy", "The account store is busy; try again.")
+    except (StoreError, OSError):
+        return err(500, "store_error", "The account could not be renamed; nothing changed.")
+    kick_user(p.user, 4401, "session_revoked")
+    token, exp = accounts.make_token(u2.name, u2.gen)
+    p2 = auth.principal_for(u2, token, exp, accounts.token_fp(token), dl)
+    auth.sudo_drop(p.token_fp)
+    auth.sudo_open(p2)
+    resp = JSONResponse({"ok": True, "user": u2.name}, headers=NO_STORE)
+    set_session_cookie(resp, request, token, exp)
+    audit.log("renamed", user=u2.name, old=p.user, by=p.user, ip=auth.client_ip(request.scope))
     return resp
 
 

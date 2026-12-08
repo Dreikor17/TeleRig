@@ -8,7 +8,8 @@
  *   TR.txBlocksModal()              true while this tab owns TX or has a claim pending: a modal would
  *                                   cover the top-bar STOP, so none opens (and an open one closes)
  *
- * User menu (§5.3): Change password… (this modal), Sign out everywhere (inline confirm ->
+ * User menu (§5.3): Change callsign… (the one account's name: its sign-in and the call every mode sends;
+ * POST /api/me/callsign, then the page reloads under the new name), Change password… (this modal), Sign out everywhere (inline confirm ->
  * POST /api/me/signout_all), Sign out (POST /api/logout). Both sign-outs land on
  * /login?reason=signed_out. The server is the authority for every rule (F17: a migrated shared-password
  * session gets 403 migrated_local_only, shown as the server's own message).
@@ -286,13 +287,74 @@
     cp.first().focus();
   }
 
+  // ---- the callsign: the one account's name (its sign-in, the call FT8 and CW send) ----------------
+  const isCall = (v) => /^(?:[A-Z0-9]{1,4}\/)?[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](?:\/[A-Z0-9]{1,4})?$/.test(v) && v.length >= 3 && v.length <= 11;
+  let cc = null;
+  function buildCallsign() {
+    let busy = false;
+    const call = h("input", { id: "ccCall", type: "text", class: "tm-input", autocomplete: "username", maxlength: "11",
+                              spellcheck: "false", autocapitalize: "characters", style: "text-transform:uppercase" });
+    const pw = h("input", { id: "ccPw", type: "password", class: "tm-input", autocomplete: "current-password", maxlength: "128" });
+    const callErr = h("div", { class: "tm-ferr", hidden: true }), pwErr = h("div", { class: "tm-ferr", hidden: true });
+    const box = h("div", { class: "tm-box err", role: "alert", hidden: true });
+    const btn = h("button", { type: "submit", class: "ctl-btn primary", disabled: true }, TR.icon("radio-tower"), "Change callsign");
+    const cancel = h("button", { type: "button", class: "ctl-btn", text: "Cancel", on: { click: () => { if (!busy) m.close(); } } });
+    const form = h("form", { class: "tm-form", novalidate: true },
+      h("p", { class: "tm-note", text: "Your callsign is your sign-in and the call TeleRig sends in FT8, CW and the log. " +
+                                        "Your panels, memories and logbook keep their place. Other devices are signed out." }),
+      box,
+      h("div", { class: "tm-field" }, h("label", { class: "tm-label", for: "ccCall" }, "Callsign"), call, callErr),
+      h("div", { class: "tm-field" }, h("label", { class: "tm-label", for: "ccPw" }, "Password"), pw, pwErr),
+      h("div", { class: "tm-actions" }, cancel, btn));
+    const m = TR.modal({ id: "cc", className: "tm-narrow", returnFocus: () => $("userBtn"), onClose: () => { pw.value = ""; } });
+    m.dialog.append(
+      h("header", { class: "tm-head" },
+        h("span", { class: "tm-chip" }, TR.icon("radio-tower"), h("b", { id: m.titleId, text: "CALLSIGN" })),
+        h("button", { type: "button", class: "tm-x", title: "Close", "aria-label": "Close", on: { click: () => { if (!busy) m.close(); } } },
+          TR.icon("x"))),
+      h("div", { class: "tm-body" }, form));
+    const val = () => call.value.trim().toUpperCase();
+    const refresh = () => { btn.disabled = busy || !isCall(val()) || !pw.value || val() === String(TR.user || ""); };
+    call.addEventListener("input", refresh); pw.addEventListener("input", refresh);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy || btn.disabled) return;
+      box.hidden = callErr.hidden = pwErr.hidden = true;
+      busy = true; refresh();
+      try {
+        await TR.api("/api/me/callsign", { method: "POST", json: { callsign: val(), password: pw.value }, noRedirect: true, quiet: true });
+        pw.value = "";
+        m.close();
+        location.reload();                              // the page starts again under its new name (the cookie is new)
+      } catch (er) {
+        if (er.status === 401 && er.code === "invalid_credentials") { pwErr.textContent = er.message || "The password is wrong."; pwErr.hidden = false; pw.focus(); }
+        else if (er.status === 401) { TR.goLogin("expired"); return; }
+        else if (er.field === "callsign") { callErr.textContent = er.message || "That callsign can't be used."; callErr.hidden = false; call.focus(); }
+        else if (er.status === 429) { box.textContent = "Too many attempts. Try again in a minute."; box.hidden = false; }
+        else { box.textContent = er.message || "Could not change the callsign."; box.hidden = false; }
+      } finally {
+        busy = false; refresh();
+      }
+    });
+    return { m, call, pw, refresh };
+  }
+  function openCallsign() {
+    if (TR.txBlocksModal()) { TR.toast("Stop transmitting before changing your callsign.", "warn"); return; }
+    if (TR.menu && TR.menu.close) TR.menu.close(false);
+    if (!cc) cc = buildCallsign();
+    cc.call.value = TR.callsign || ""; cc.pw.value = ""; cc.refresh();
+    cc.m.open();
+    cc.call.focus();
+  }
+
   // ---- bind the user-menu items (they stay hidden until this script binds them) -------------------
   const bind = (id, fn) => { const el = $(id); if (el) { el.hidden = false; el.addEventListener("click", fn); } };
+  bind("umCallsign", openCallsign);
   bind("umChangePw", openChangePassword);
   bind("umSignoutAll", signOutEverywhere);
   bind("umSignout", signOut);
 
-  window.TRAccount = { changePassword: openChangePassword, signOut, signOutEverywhere };
+  window.TRAccount = { changePassword: openChangePassword, changeCallsign: openCallsign, signOut, signOutEverywhere };
   // §4.5 "This admin password is the old shared password … Change it here": the notice's button
   // opens this dialog (tr.js renders the notices at DOMContentLoaded, after this script ran)
   if (TR.noticeActions) TR.noticeActions.migrated_v1_password = { label: "Change password", fn: () => openChangePassword() };

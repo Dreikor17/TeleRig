@@ -48,6 +48,11 @@ ADMIN = "ADMIN"
 SETUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"            # no I, O, 0, 1 (~60 bits for 12)
 TEMP_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
 USER_RE = re.compile(r"[A-Za-z0-9/_-]{2,32}")
+# A callsign (the one account's name, 2026-12-08): a prefix of 1-3, a digit, up to 3 more and a letter last
+# (W9XYZ, 2E0ABC, 3DA0ABC), with a country prefix and / or a suffix after a stroke (VE3/W9XYZ, W9XYZ/P);
+# 3-11 characters. ADMIN, OP1 and V1 are not callsigns.
+CALL_RE = re.compile(r"(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](?:/[A-Z0-9]{1,4})?")
+CALL_MSG = "Enter your callsign, as W9XYZ, VE3/W9XYZ or W9XYZ/P (3 to 11 characters)."
 SETUP_RE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
 FP_RE = re.compile(r"[0-9a-f]{16}")
 SECRET_RE = re.compile(r"[0-9a-f]{64}")
@@ -112,6 +117,12 @@ def canonical(name) -> Optional[str]:
     if not USER_RE.fullmatch(n) or not any(c.isalnum() for c in n):
         return None
     return n.upper()
+
+
+def is_callsign(name) -> bool:
+    """The name reads as a callsign (CALL_RE), after canonical(): the account's name is the station's call."""
+    c = canonical(name)
+    return bool(c) and 3 <= len(c) <= 11 and CALL_RE.fullmatch(c) is not None
 
 
 def uid(name: str) -> str:
@@ -424,7 +435,12 @@ def meta() -> dict:
 
 
 def other_admins() -> list:
-    return sorted(n for n, u in view().users.items() if u.role == "admin" and n != ADMIN)
+    """Admins --reset-admin may demote: every admin but ADMIN, none when the one account (named by its
+    callsign) is the one being reset."""
+    us = view().users
+    if ADMIN not in us and len(us) == 1:
+        return []
+    return sorted(n for n, u in us.items() if u.role == "admin" and n != ADMIN)
 
 
 def admin_count() -> int:
@@ -679,6 +695,33 @@ def create_user(name, role: str = "viewer", password: Optional[str] = None, *, m
     return c, temp
 
 
+def rename_user(old, new, *, new_hash: Optional[str] = None) -> "User":
+    """The account takes the callsign `new` as its name (and sign-in): the record moves under the new name,
+    gen = ++gen_seq (every session of the old name ends). With new_hash its password changes too, as a
+    password change does (the first-run setup: the default ADMIN becomes the station's callsign with its own
+    password). The account's own files (layout, memories, logbook) are user_files.move()'s, before this.
+    AccountError: not a callsign, no such user, or the name is taken."""
+    o, c = canonical(old), canonical(new)
+    if not is_callsign(c):
+        raise AccountError("invalid", CALL_MSG, "callsign")
+
+    def fn(d):
+        u = d["users"].get(o)
+        if u is None:
+            raise AccountError("not_found", "No such user.")
+        if c != o and c in d["users"]:
+            raise AccountError("exists", "That callsign already has an account.", "callsign")
+        if c != o:
+            del d["users"][o]
+        u["gen"] = _next_gen(d)
+        if new_hash is not None:
+            u.update(hash=new_hash, must_change=False, default_pw=False, migrated_v1=False, pw_changed=now_iso())
+        d["users"][c] = u
+        _clear_setup_if_unused(d)
+    store().mutate(fn)
+    return get(c)
+
+
 LAST_ADMIN = "There must be at least one admin."
 
 
@@ -774,7 +817,8 @@ def record_login(name: str, *, old_hash: Optional[str] = None, new_hash: Optiona
 
 
 def reset_admin(password: str, *, demote: tuple = (), move_corrupt: bool = False) -> dict:
-    """`--reset-admin` (§2.20 step 3), under the OS lock: create or replace ADMIN (role admin, new
+    """`--reset-admin` (§2.20 step 3), under the OS lock: create or replace ADMIN (or, when the store holds
+    only the one account named by its callsign, that account: out["user"]) (role admin, new
     hash, no must_change/default_pw/migrated_v1, gen = ++gen_seq), setup_code = null,
     limiter_reset += 1, and demote the named other admins to operator (each gen = ++gen_seq).
     move_corrupt=True moves a corrupt auth.json aside (auth.json.corrupt-<UTC>) and starts a fresh
@@ -794,16 +838,20 @@ def reset_admin(password: str, *, demote: tuple = (), move_corrupt: bool = False
             d.update(_fresh_store())
             out["created"] = True
         gen = _next_gen(d)
-        a = d["users"].get(ADMIN)
+        name = ADMIN
+        if ADMIN not in d["users"] and len(d["users"]) == 1 and is_callsign(next(iter(d["users"]))):
+            name = next(iter(d["users"]))                       # the one account, named by its callsign
+        out["user"] = name
+        a = d["users"].get(name)
         if a is None:
             a = _user_record(h, "admin", gen, must_change=False, created_by="reset-admin")
         a.update(hash=h, role="admin", gen=gen, must_change=False, default_pw=False,
                  migrated_v1=False, pw_changed=now_iso())
-        d["users"][ADMIN] = a
+        d["users"][name] = a
         out["demoted"] = []
         for n in sorted(want):
             u = d["users"].get(n)
-            if n != ADMIN and u is not None and u.get("role") == "admin":
+            if n != name and u is not None and u.get("role") == "admin":
                 u["role"] = "operator"
                 u["gen"] = _next_gen(d)
                 out["demoted"].append(n)

@@ -171,7 +171,7 @@ def check_scratch_home(home: Any, *, homes: Optional[tuple] = None) -> Path:
     return Path(h)
 
 
-_STRIP_ENV = ("RADIO_WEBOP_CONFIG", "TELERIG_CONFIG", "TELERIG_SIM_ONLY", "TELERIG_NO_AUTOCONNECT",
+_STRIP_ENV = ("RADIO_WEBOP_CONFIG", "TELERIG_CONFIG", "TELERIG_SIM_ONLY", "TELERIG_NO_AUTOCONNECT", "TELERIG_TEST_USERS", "TELERIG_TEST_KEEP_ADMIN",
               "TELERIG_SSL_CERT", "TELERIG_SSL_KEY", "RADIO_WEBOP_SSL_CERT", "RADIO_WEBOP_SSL_KEY")
 
 
@@ -195,6 +195,8 @@ def scratch_env(tmp: Any, *, sim_only: bool = True, no_autoconnect: bool = True,
     env["PYTHONUNBUFFERED"] = "1"
     if sim_only:
         env["TELERIG_SIM_ONLY"] = "1"
+        env["TELERIG_TEST_USERS"] = "1"          # the extra accounts the tests make (admin_api.multi_user_tests)
+        env["TELERIG_TEST_KEEP_ADMIN"] = "1"     # `admin` keeps its name at the first password change (keep_admin_tests)
     if no_autoconnect:
         env["TELERIG_NO_AUTOCONNECT"] = "1"
     return env

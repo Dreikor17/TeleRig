@@ -186,7 +186,7 @@
   });
   // a click on a message in the list (ft8.js tr:ft8pick) or in Calling you: its station, in its opposite slots
   function pickMsg(d) {
-    if (!myCall()) { note = "Type your callsign in CW's Your call field first."; render(); return; }
+    if (!myCall()) { note = "Set your callsign first (account menu, Change callsign…)."; render(); return; }
     const r = seq.pick(d);
     if (!r) { note = "No station to answer in that message."; render(); return; }
     per = 1 - parity(+d.start || Date.now());
@@ -223,7 +223,7 @@
     if (!st.connected) return "Connect a radio to send.";
     if (!canPtt()) return "This radio can't be keyed from TeleRig.";
     if (!/^(USB|DATA-USB)$/.test(st.mode_name || "")) return "Set the radio to USB or DATA-USB to send FT8.";
-    if (!myCall()) return "Type your callsign in CW's Your call field first.";
+    if (!myCall()) return "Set your callsign first (account menu, Change callsign…).";
     const o = otherOwner();
     if (o) return "Busy: " + (o.external ? "the radio's front panel" : (o.user || "someone")) + " is transmitting.";
     try { if (window.SstvTx && window.SstvTx.busy()) return "A picture is being sent."; } catch (_) {}
@@ -233,7 +233,7 @@
     const why = blocked();
     if (why) { note = why; render(); return; }
     if (cq) {
-      if (!seq.cq()) { note = "Type your callsign in CW's Your call field first."; render(); return; }
+      if (!seq.cq()) { note = "Set your callsign first (account menu, Change callsign…)."; render(); return; }
       per = nextPer();
       dxIn.value = "";
     } else if (!seq.next()) {

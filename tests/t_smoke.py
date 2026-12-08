@@ -141,7 +141,7 @@ def connect_guards(ctx):
 @test("smoke")
 def cli_flags_alone_enable_guards(ctx):
     """run.py exports the guards itself (env set before uvicorn.run): no TELERIG_* flags in env."""
-    srv = ctx.server(env_flags=False)
+    srv = ctx.server(env_flags=False, extra_env={"TELERIG_TEST_KEEP_ADMIN": "1"})   # counts once run.py sets SIM_ONLY
     c = harness.ready_admin(srv)
     r = c.post("/api/connect", SERIAL)
     eq((r.status, _err(r)), (403, "sim_only"), f"serial {r!r}")

@@ -141,11 +141,9 @@ def c1_signout_and_one_time_secret_wiring(ctx):
     check('"/login?reason=expired"' in acc, "a 401 on sign-out-everywhere does not claim a sign-out everywhere")
     check("TR.cancelLeave" in acc and "TR.cancelLeave = function" in _read("tr.js"), "a failed sign-out hands held closes back")
     adm = _strip_comments(_read("admin.js"))
-    m = re.search(r"function secretPanel\(\) \{(.*?)\n  \}", adm, re.S)
-    check(m and "secret = null;" in m.group(1).split("const lines", 1)[0], "secretPanel takes the secret (shown once)")
-    check(re.search(r"function select\(id, opts\) \{[^}]*scrubSecret\(\);", adm, re.S), "every render scrubs the shown secret")
-    check("function onClosed() {" in adm and "scrubSecret();" in adm.split("function onClosed() {", 1)[1][:300],
-          "closing the dialog scrubs it")
+    # one account (2026-12-08): no Users tab, so no one-time password to show (secretPanel went with it)
+    for gone in ("function secretPanel", "scrubSecret", "renderUsers"):
+        check(gone not in adm, f"admin.js still has {gone}")
 
 
 @test("unit")
@@ -246,10 +244,10 @@ def c1_docs_remote_access_readme_roadmap_notice(ctx):
                  "**8**", "role_changed", "Turn on"):
         check(must in ra, f"REMOTE-ACCESS.md covers: {must}")
     rd = _doc("README.md")
-    check("## Sign-in & users" in rd, "README: Sign-in & users section")
+    check("## Sign-in" in rd, "README: Sign-in section")
     for gone in ("no login", "optional\nshared-password", "optional shared password", "🌐 Remote", "the local host is exempt"):
         check(gone not in rd, f"README no longer says: {gone!r}")
-    for must in ("**viewer**", "**operator**", "**admin**", "Arrange mode", "**Administration**", "setup code"):
+    for must in ("callsign", "Change callsign", "Arrange mode", "**Administration**", "setup code"):   # one account (2026-12-08)
         check(must in rd, f"README mentions {must}")
     rm = _doc("ROADMAP.md")
     done = rm.split("## Done", 1)[1].split("## Planned", 1)[0]
@@ -765,9 +763,9 @@ def digital_modes_window_in_node_vm(ctx):
                     r'<button type="button" class="key sm" id="cwQCq" title="[^"]+">CQ</button>\s*'
                     r'<button type="button" class="key sm" id="cwQDe" title="[^"]+">DE</button>\s*'
                     r'<button type="button" class="key sm" id="cwQ73" title="[^"]+">73</button>\s*'
-                    r'<input type="text" id="cwCall" class="cw-call" maxlength="12" placeholder="Your call" autocomplete="off" '
-                    r'autocapitalize="characters" spellcheck="false"\s+aria-label="[^"]+" title="[^"]+">\s*</div>', html),
-          "index.html: the quick keys and the callsign field, a labelled group")
+                    r'<input type="text" id="cwCall" class="cw-call" maxlength="12" placeholder="Set your call" autocomplete="off" '
+                    r'spellcheck="false" readonly\s+aria-label="[^"]+" title="[^"]+">\s*</div>', html),
+          "index.html: the quick keys and the callsign (the account's, shown read-only), a labelled group")
     for cid, what, clear in (("cwCopy", "text", "cwClear"), ("rttyCopy", "text", "rttyClear"), ("ft8Copy", "list", "ft8Clear")):
         check(re.search(r'<button type="button" class="key sm" id="%s" title="Copy the %s to the clipboard">Copy</button>\s*'
                         r'<button type="button" class="key sm" id="%s"' % (cid, what, clear), html), f"index.html: #{cid}, right before #{clear}")

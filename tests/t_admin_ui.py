@@ -136,9 +136,12 @@ def b4_admin_js_uses_only_existing_admin_routes(ctx):
     known = set(routes)
     for path in sorted(used):
         check(path in known, f"admin.js uses {path}, which is not an /api/admin route ({sorted(known)})")
-    # every §2.17 route has a UI (except the ones only the server calls)
+    # every §2.17 route has a UI (except the ones only the server calls), but the user routes: one account
+    # since 2026-12-08, so the Users tab is gone (the routes stay for the test harness's extra users)
     for path in routes:
-        check(path in used, f"no UI for {path}")
+        if not path.startswith("/api/admin/users") or path.endswith(("/signout", "/unlock")):   # Sessions, Lockouts
+            check(path in used, f"no UI for {path}")
+    check('"/api/admin/users"' not in adm and "renderUsers" not in adm, "admin.js has no Users tab (one account)")
     for gone in ('"/api/remote_status"', '"/api/tailscale_serve"', '"/api/set_password"', '"/api/audio_devices"'):
         check(gone not in adm, f"admin.js uses the removed route {gone}")
 

@@ -173,7 +173,7 @@
     if (meEl) {
       meEl.textContent = c || "your call: set it in CW";
       meEl.classList.toggle("on", !!c);
-      meEl.title = c ? "Messages that name " + c + " are marked" : "Type your callsign in CW's Your call field to have it marked here";
+      meEl.title = c ? "Messages that name " + c + " are marked" : "Set your callsign (account menu, Change callsign…) to have it marked here";
     }
   }
   document.addEventListener("tr:call", remark);            // digital.js: as it starts, and at every change

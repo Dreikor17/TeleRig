@@ -8,9 +8,10 @@
  *
  * Copy (CW, RTTY, FT8) puts the mode's text on the clipboard: CwPanel / RttyPanel / Ft8Panel .text().
  *
- * The operator's callsign (DigitalPanel.call()): typed once into CW's "Your call" field and kept by this
- * browser; until then the account's own name when it reads as a callsign. CW's quick keys write it into
- * messages, and FT8 marks the messages that name it. tr:call {call} when it changes.
+ * The operator's callsign (DigitalPanel.call()): the one account's name (TR.callsign; 2026-12-08: TeleRig
+ * has one account, named by the station's call). CW's field beside its quick keys shows it, and a click on
+ * it opens Change callsign…; CW's quick keys write it into messages, FT8 sends it and marks the messages
+ * that name it, the logbook records it. tr:call {call} when it changes.
  *
  * While this page sends (an SSTV picture, a CW message) the window stays on that mode and the others
  * can't be shown: its STOP stays in view. The same while FT8 is making a contact (ft8-tx.js, between its
@@ -232,35 +233,22 @@
   }
 
   // ---- the operator's callsign ----
-  const KEY_CALL = "telerig.call", callEl = $("cwCall");
-  const asCall = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9/]/g, "").slice(0, 12);
-  const isCall = (v) => /^(?=.*[0-9])(?=.*[A-Z])[A-Z0-9/]{3,12}$/.test(v);      // letters and a digit: ADMIN is no callsign
-  const keptCall = () => { const v = asCall(ls(KEY_CALL)); return isCall(v) ? v : ""; };
-  function call() {
-    const user = asCall(window.TR && TR.user);             // the account's name, when it reads as a callsign
-    return keptCall() || (isCall(user) ? user : "");
-  }
+  const callEl = $("cwCall");
+  const call = () => String((window.TR && TR.callsign) || "");   // the account's name, when it reads as a callsign
   let lastCall = null;
   function renderCall() {
     const c = call();
-    if (callEl) {
-      const ph = keptCall() || !c ? "Your call" : c;       // the account's name stands in until one is typed
-      if (callEl.placeholder !== ph) callEl.placeholder = ph;
-    }
+    if (callEl && callEl.value !== c) callEl.value = c;
     if (c !== lastCall) {
       lastCall = c;
       try { document.dispatchEvent(new CustomEvent("tr:call", { detail: { call: c } })); } catch (_) {}
     }
   }
+  const changeCall = () => { try { if (window.TRAccount && TRAccount.changeCallsign) TRAccount.changeCallsign(); } catch (_) {} };
   if (callEl) {
-    callEl.value = keptCall();
-    callEl.addEventListener("input", () => { const v = asCall(callEl.value); if (callEl.value !== v) callEl.value = v; });
-    callEl.addEventListener("change", () => {
-      const v = asCall(callEl.value);
-      callEl.value = isCall(v) ? v : "";                   // what is no callsign is not kept: the field empties
-      ls(KEY_CALL, callEl.value);
-      renderCall();
-    });
+    callEl.readOnly = true;
+    callEl.addEventListener("click", changeCall);
+    callEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); changeCall(); } });
   }
 
   // set before the first render: what it announces (tr:modem, tr:call) is answered by asking this

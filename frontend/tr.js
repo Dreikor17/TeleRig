@@ -44,6 +44,10 @@
   const TR = window.TR = {
     boot,
     user: boot.user || null,
+    // the station's callsign: the one account's name when it reads as one (accounts.CALL_RE); "" for the
+    // first-run ADMIN until the account takes its call (Change callsign…)
+    callsign: (typeof boot.user === "string" && boot.user.length >= 3 && boot.user.length <= 11 &&
+               /^(?:[A-Z0-9]{1,4}\/)?[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](?:\/[A-Z0-9]{1,4})?$/.test(boot.user)) ? boot.user : "",
     role: ROLES.includes(boot.role) ? boot.role : "viewer",
     perms: new Set(Array.isArray(boot.perms) ? boot.perms : []),
     status: (boot.status && typeof boot.status === "object") ? boot.status : {},

@@ -1,19 +1,17 @@
 # Sign-in and remote access
 
-TeleRig controls a real transmitter, so **everyone signs in** — on the host PC too — and every
-account has a role. The network is still the outer boundary: for use away from home the
-recommended path is **Tailscale Serve** (tailnet-only HTTPS), which an admin turns on from the app.
+TeleRig controls a real transmitter, so **you sign in** — on the host PC too. TeleRig has **one
+account**, the station's, named by your **callsign** (2026-12-08): it is the sign-in, the call FT8
+and CW send and the logbook records, and it can do everything (operate, transmit, Administration)
+from any device; changing a setting that matters (Access, Remote, pins, updates) asks for the
+password again first. No other account can be created. The network is still the outer boundary: for
+use away from home the recommended path is **Tailscale Serve** (tailnet-only HTTPS), turned on
+from the app.
 
-| Role | Can |
-|---|---|
-| **viewer** | watch and listen: the panel, scope, meters, RX audio, the SET-menu values (read only) |
-| **operator** | everything a viewer can, plus operate and **transmit** (PTT, VOX, TUNE, CW), non-critical menu writes, reconnect the current radio on its pinned connection, disconnect |
-| **admin** | everything an operator can, plus users, allowed names/origins, remote access, radio and audio pins, critical menu writes, the activity log and lockouts (Administration) |
-
-New accounts are **viewers** unless the admin picks another role. One connection at a time owns the
-transmitter; the others see who is on the air (ON AIR chip) and get "busy" until they finish. Any
-operator can stop someone else's transmission with the two-tap **STOP** (tap, then tap again within
-3 s); that is recorded in the activity log.
+You may be signed in on several devices at once. One connection at a time owns the transmitter;
+the others see that it is on the air (ON AIR chip) and get "busy" until it finishes. Any of them can
+stop the transmission with the two-tap **STOP** (tap, then tap again within 3 s); that is recorded
+in the activity log.
 
 ## First sign-in (on the radio PC)
 
@@ -25,12 +23,15 @@ A new install has one account, **admin** with the password **admin**. That defau
 TeleRig -> http://localhost:8700
   Login required for everyone.
   First run: sign in on THIS PC as admin / admin with setup code K7QM-4XPA-9TRB — the browser
-  opens http://localhost:8700/login#setup=K7QM-4XPA-9TRB for you. You will choose a new password.
+  opens http://localhost:8700/login#setup=K7QM-4XPA-9TRB for you. Next you enter your callsign (your sign-in from then on) and a password.
 ```
 
 The launcher opens that address, so the sign-in page already has the code: type `admin` / `admin`,
-then choose your own password (8–72 characters; not the user name, not a common password). The code
-is cleared once the default password is gone.
+then enter your **callsign** (W9XYZ, VE3/W9XYZ or W9XYZ/P: the account takes it as its name, your
+sign-in from then on) and choose your own password (8–72 characters; not the callsign, not a common
+password). The code is cleared once the default password is gone. An account set up before 2026-12-08
+(signed in as `admin`) takes its callsign from the user menu → *Change callsign…*, with its password;
+its layout, memories and logbook move with it, and every other device is signed out.
 
 - From **any other device** the default password is refused exactly like any other wrong password
   (it also counts toward the lockout), so nobody on the network can claim a fresh install.

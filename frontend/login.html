@@ -79,7 +79,7 @@
     <p class="micro">SIGN IN</p>
     <div id="errBox" class="box err" role="alert" hidden><svg aria-hidden="true"><use href="#i-triangle-alert"/></svg><span class="bt"></span></div>
     <div id="setupBox" class="box warn" role="alert" hidden><svg aria-hidden="true"><use href="#i-triangle-alert"/></svg><span class="bt">Enter the setup code shown in the TeleRig window on this PC.</span></div>
-    <label for="user">Username</label>
+    <label for="user">Callsign</label>
     <input id="user" name="username" autocomplete="username" autocapitalize="characters" spellcheck="false"
            maxlength="32" pattern="[A-Za-z0-9/_\-]{2,32}" placeholder="N0CALL" autofocus required>
     <label for="pw">Password</label>
@@ -169,7 +169,7 @@
     if (kind === "default") {
       ht.textContent = "";
       ht.append("First run: username ", strong("admin"), ", password ", strong("admin"),
-                  ", plus the setup code from the TeleRig window — you'll choose a new password next.");
+                  ", plus the setup code from the TeleRig window — next you enter your callsign (your sign-in from then on) and a password.");
       hint.hidden = false;
       if (!stored) { $("setupRow").hidden = false; }
     } else if (kind === "migrated") {
@@ -229,7 +229,7 @@
           try { sessionStorage.removeItem("telerig.setup"); } catch (e3) {}
           stored = ""; $("setupRow").hidden = false; show(setupBox); setup.focus();
         } else if (st === 401) {
-          show(errBox, "Invalid username or password."); pw.value = ""; pw.focus();
+          show(errBox, "Invalid callsign or password."); pw.value = ""; pw.focus();
         } else {
           show(errBox, j.message || ("Sign-in failed (HTTP " + st + ")."));
         }

@@ -8,6 +8,15 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
 ## Done
 
 ### The VFO with its meter, typing a frequency; SSTV: no false pictures, a viewer (unreleased)
+- **One account, named by your callsign.** TeleRig has one account, the station's: its name is your
+  callsign, which is your sign-in, the call FT8 and CW's quick keys send, and the call the logbook
+  records (CW's "Your call" field now just shows it). A new install still starts with `admin` /
+  `admin` and the setup code on the radio PC; the next page asks for your callsign and a password.
+  An existing account takes its callsign from the user menu → **Change callsign…** (with its
+  password); its layout, memories and logbook move with it and other devices are signed out. The
+  Users tab is gone from Administration and no other account can be made; the account can do
+  everything from any device, and Administration's changes still ask for the password again first.
+  `--reset-admin` resets the one account's password.
 - **FT8 contacts from the page**, made the way WSJT-X and OpenX6X00 make them. To answer a station, click
   its message in the list (a CQ, or a station calling you) and press **Send**: nothing goes out before
   Send. To call CQ, press **CQ**: sending it is the go-ahead to work whoever answers, so the station that

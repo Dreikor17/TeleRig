@@ -222,9 +222,21 @@ def _bool_field(body: dict, key: str, default: bool):
     return v if type(v) is bool else None
 
 
+ONE_ACCOUNT = "TeleRig has one account: the station's, named by its callsign."
+
+
+def multi_user_tests() -> bool:
+    """TeleRig has ONE account (2026-12-08): no account is created through the API. The test harness
+    alone, on the simulator (TELERIG_TEST_USERS=1 counts only with TELERIG_SIM_ONLY=1), still makes
+    the extra users its TX-owner and isolation tests need."""
+    return auth._env_on("TELERIG_TEST_USERS") and auth._env_on("TELERIG_SIM_ONLY")
+
+
 @requires("admin", sudo=True)
 async def api_user_create(request):
     p = request.state.principal
+    if not multi_user_tests():
+        return err(409, "one_account", ONE_ACCOUNT)
     body = await read_json(request)
     if not isinstance(body, dict):
         return body

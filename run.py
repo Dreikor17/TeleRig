@@ -120,7 +120,7 @@ def main() -> None:
             behind = False
         if info["default_pw"]:
             _say(f"  First run: sign in on THIS PC as admin / admin with setup code {code or '(none: run ' + cmd + ')'}"
-                 f" — the browser opens {local}/login#setup={code} for you. You will choose a new password."
+                 f" — the browser opens {local}/login#setup={code} for you. Next you enter your callsign (your sign-in from then on) and a password."
                  " (The default password never works from other devices.)")
             if behind:
                 _say("  Remote access (Tailscale Serve) is ON, so the default password cannot be used — "
@@ -305,10 +305,10 @@ def reset_admin_cli(args) -> int:
     for n in res.get("demoted", []):
         _say(f"  Demoted {n} to operator.")
         audit.log("role_changed", user=n, **{"from": "admin", "to": "operator", "by": "reset-admin"})
-    audit.log("reset_admin", user=accounts.ADMIN, demoted=res.get("demoted", []),
+    audit.log("reset_admin", user=res.get("user") or accounts.ADMIN, demoted=res.get("demoted", []),
               fresh_store=bool(res.get("created")))
     audit.flush(2.0)
-    _say("ADMIN password reset. A running server picks this up within ~1 s.")
+    _say(f"{res.get('user') or accounts.ADMIN} password reset. A running server picks this up within ~1 s.")
     return 0
 
 

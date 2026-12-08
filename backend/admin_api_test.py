@@ -514,7 +514,19 @@ C("delete OP7 -> ok; account and layout file gone", (r.status, accounts.get("OP7
 C("... and the memories file", memory_store.path_for("OP7").exists(), False)
 C("user_deleted audited", [x.get("user") for x in audit_events("user_deleted")], ["OP7"])
 memory_store.add("OP8", "ic9700", {"hz": 145500000, "mode": "FM", "name": "left behind"})   # no such user (yet)
-r = call("POST", "/api/admin/users", {"user": "OP8", "role": "operator", "password": "Op8#Test-2026", "must_change": False}, ADM)
+body8 = {"user": "OP8", "role": "operator", "password": "Op8#Test-2026", "must_change": False}
+_mut = admin_api.multi_user_tests
+admin_api.multi_user_tests = lambda: False         # as on a real install (the suite runs this with the test knobs on)
+try:
+    r = call("POST", "/api/admin/users", body8, ADM)
+finally:
+    admin_api.multi_user_tests = _mut
+C("one account (2026-12-08): no account is created through the API", e(r), (409, "one_account"))
+admin_api.multi_user_tests = lambda: True          # the test harness's extra users (TELERIG_TEST_USERS on the simulator)
+try:
+    r = call("POST", "/api/admin/users", body8, ADM)
+finally:
+    admin_api.multi_user_tests = _mut
 C("a callsign created again starts with no memories: a file left behind is removed",
   (r.status, memory_store.path_for("OP8").exists(), memory_store.get("OP8")), (200, False, ({"rev": 0, "radios": {}, "seeded": []}, False)))
 

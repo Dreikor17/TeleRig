@@ -232,6 +232,29 @@ def t06_change_password(ctx):
 
 
 @test("auth")
+def t06c_first_run_setup_names_the_account_by_callsign(ctx):
+    """One account (2026-12-08): as on a real install (the keep-admin test knob off), the first-run change
+    needs the station's callsign, and the account takes it as its name and sign-in."""
+    srv = ctx.server(extra_env={"TELERIG_TEST_KEEP_ADMIN": "0", "TELERIG_TEST_USERS": "0"})
+    c = srv.client()
+    eq(harness.admin_login(c, srv.tmp).status, 200)
+    r = c.post("/api/me/password", {"current": "admin", "new": "Good#Pass-2026"})
+    eq((r.status, _err(r), r.json().get("field")), (400, "invalid", "callsign"), f"no callsign {r!r}")
+    for bad in ("ADMIN2", "OP1", "V1", "W9"):
+        r = c.post("/api/me/password", {"current": "admin", "new": "Good#Pass-2026", "callsign": bad})
+        eq((r.status, r.json().get("field")), (400, "callsign"), f"{bad} {r!r}")
+    r = c.post("/api/me/password", {"current": "admin", "new": "Good#Pass-2026", "callsign": "w9tst"})
+    eq(r.status, 200, f"setup {r!r}")
+    me = c.get("/api/me").json()
+    eq((me.get("user"), me.get("callsign"), me.get("role")), ("W9TST", "W9TST", "admin"), "the account is the callsign")
+    eq(sorted(harness.read_auth(srv.tmp)["users"]), ["W9TST"], "one account, ADMIN gone")
+    eq(harness.login(srv.client(), "admin", "Good#Pass-2026").status, 401, "the old name signs in no more")
+    eq(harness.login(srv.client(), "W9TST", "Good#Pass-2026").status, 200, "the callsign signs in")
+    r = c.post("/api/admin/users", {"user": "K9TST", "role": "operator", "password": "Op8#Test-2026", "must_change": False})
+    eq((r.status, _err(r)), (409, "one_account"), f"no second account {r!r}")
+
+
+@test("auth")
 def t06b_password_change_closes_the_users_other_sockets(ctx):
     """I7: a password change bumps the generation; the user's open sockets close 4401 within 1 s."""
     srv = ctx.server()
@@ -365,7 +388,7 @@ def t14a_viewer_cannot_operate(ctx):
     v = srv.client()
     eq(harness.login(v, "V1VV", pw).status, 200)
     eq(v.get("/api/me").json(), {"user": "V1VV", "role": "viewer", "perms": ["view", "listen", "menu_read"],
-                                 "migrated_remote": False})
+                                 "migrated_remote": False, "callsign": "V1VV"})
     eq(v.post("/api/connect", SIM).status, 403, "viewer POST /api/connect")
     eq(v.post("/api/disconnect", None).status, 403, "viewer POST /api/disconnect")
     eq(v.get("/api/ports").status, 403, "viewer /api/ports")
