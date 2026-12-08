@@ -8,19 +8,26 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
 ## Done
 
 ### The VFO with its meter, typing a frequency; SSTV: no false pictures, a viewer (unreleased)
-- **FT8 contacts from the page.** The FT8 tab now sends: click a message in the list (a CQ, or a station
-  calling you) and press **Call**, or press **CQ**; a double click calls at once. The contact then runs
-  the way WSJT-X runs it, one message a slot, in the slots opposite the other station's: the call, the
-  report, R + report, RR73, 73, moving on as each answer is decoded (an early decode near each slot's end
-  gets the answer out in the very next slot) and sending the same message again when no answer comes. It
-  stops by itself after RR73 (unless they ask for it again) or 73, after 10 transmissions without a click
-  (the TX watchdog), and whenever a slot's claim is refused or lost; STOP stops it at once. The six
-  messages are in a menu under the call box, to send one by hand. The settings fold under it: your grid,
-  the TX audio frequency, which slots CQ uses, the level sent to the radio, and logging each contact.
-  The audio is made in the page (the ft8_lib encoder with WSJT-X's smoothed tones, so the signal stays
-  50 Hz wide) and goes out on the mic's path. Each slot is its own claim, held 16.5 s at most, and the
-  server keys only in USB or DATA-USB with the dial and the audio inside an amateur band (the radio's
-  band edges); anything else is refused and nothing is sent. Your messages show in the list in red.
+- **FT8 contacts from the page**, made the way WSJT-X and OpenX6X00 make them. To answer a station, click
+  its message in the list (a CQ, or a station calling you) and press **Send**: nothing goes out before
+  Send. To call CQ, press **CQ**: sending it is the go-ahead to work whoever answers, so the station that
+  answers is answered by itself, and a second caller in the meantime is answered once the first contact
+  is over. Stations calling you while you work someone else are only listed, pinned under the list in
+  **Calling you**; a click there picks one. From the first message on, the contact runs itself, one
+  message a slot, in the slots opposite the other station's: the call, the report, R + report, RR73, 73,
+  each answer decoded near the slot's end so the reply makes the very next slot. A message with no
+  answer goes again up to **Retries** times (6; RR73 and 73 once), then the contact is dropped. A
+  contact is logged once both reports are known (at their R-report, RR73 or 73), also when that message
+  comes late after you moved on, or with the **Log** key. It stops by itself when there is nothing more
+  to send, after 12 transmissions without a click (the TX watchdog, about 6 minutes), and whenever a
+  slot's claim is refused or lost; STOP stops it at once. You always send on your own TX audio
+  frequency. The six messages are in a menu under the call box, to send one by hand. The settings fold
+  under it: your grid, the TX audio frequency, which slots CQ uses, retries, the level sent to the
+  radio, and logging each contact. The audio is made in the page (the ft8_lib encoder with WSJT-X's
+  smoothed tones, so the signal stays 50 Hz wide) and goes out on the mic's path. Each slot is its own
+  claim, held 16.5 s at most, and the server keys only in USB or DATA-USB with the dial and the audio
+  inside an amateur band (the radio's band edges); anything else is refused and nothing is sent. Your
+  messages show in the list in red.
 - **A logbook (the Modem window's LOG key).** Each account's contacts, kept on the TeleRig computer, so
   every device sees them. FT8 logs its own (their call and grid, both reports, the times, the dial plus
   the audio frequency, your call and grid); **Add** logs any other by hand, with the radio's frequency,

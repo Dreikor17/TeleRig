@@ -40,7 +40,7 @@ def c1_ui_fixes_in_node_vm(ctx):
     eq(r.returncode, 0, f"c1_ui_test.js: {r.stdout}{r.stderr}")
     check("ALL PASS" in r.stdout, f"c1_ui_test.js output: {r.stdout}")
     for f in ("account.js", "admin.js", "app.js", "tr.js", "waterfall.js", "cwtool.js", "layout.js", "bridge.js",
-              "device.js", "recorder.js", "callfreqs.js", "spots.js", "sstv.js", "sstv-tx.js", "ft8-decode.js", "ft8-encode.js", "ft8.js", "ft8-tx.js", "rtty.js", "digital.js",
+              "device.js", "recorder.js", "callfreqs.js", "spots.js", "sstv.js", "sstv-tx.js", "ft8-decode.js", "ft8-encode.js", "ft8.js", "ft8-qso.js", "ft8-tx.js", "rtty.js", "digital.js",
               "logbook.js"):
         rr = subprocess.run(["node", "--check", str(FRONT / f)], capture_output=True, text=True, timeout=60)
         eq(rr.returncode, 0, f"node --check {f}: {rr.stderr}")
@@ -663,7 +663,7 @@ def sstv_transmit_in_node_vm(ctx):
 
 @test("unit")
 def ft8_transmit_static(ctx):
-    """ft8-tx.js (FT8 contacts, operator-started, one ptt claim per slot) and logbook.js, read as text: the
+    """ft8-tx.js (FT8 contacts, operator-started, one ptt claim per slot), its sequence ft8-qso.js and logbook.js, read as text: the
     only radio action is ptt, claimed in one place and naming FT8; the TX watchdog and the slot's late limit
     are there; neither parses text as HTML or opens a socket; the logbook talks only to /api/me/log; the
     encoder carries ft8_lib's origin. The sequence itself was checked in a browser against fake radio
@@ -674,7 +674,13 @@ def ft8_transmit_static(ctx):
     eq(sorted(set(re.findall(r'action: "([a-z_]+)"', js))), ["ptt"], "ft8-tx.js sends no radio action but ptt")
     eq(js.count('action: "ptt", tx: true'), 1, "ft8-tx.js claims ptt in one place only")
     check('action: "ptt", tx: true, ft8: true' in js, "ft8-tx.js's claim names FT8")
-    check("WATCHDOG = 10" in js and "sinceClick >= WATCHDOG" in js, "ft8-tx.js stops after 10 transmissions without a click")
+    check("WATCHDOG = 12" in js and "sinceClick >= WATCHDOG" in js, "ft8-tx.js stops after 12 transmissions without a click")
+    pk = _strip_comments(_read("ft8.js"))
+    check("dblclick" not in pk and "go:" not in pk, "a double click on a message never starts sending (pick, then Send)")
+    sq = _strip_comments(_read("ft8-qso.js"))
+    for bad in ("innerHTML", "document", "window", ".send(", "fetch(", "WebSocket", "XMLHttpRequest", "eval(", "new Function"):
+        check(bad not in sq, f"ft8-qso.js (the sequence) never uses {bad}")
+    check('if (origin !== "cq") return null;' in sq, "only our own CQ lets a caller be answered without the operator's pick")
     check("LATE_MS = 1500" in js, "ft8-tx.js skips a slot granted more than 1.5 s late")
     lb = _strip_comments(_read("logbook.js"))
     for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "eval(", "new Function", "WebSocket", ".send("):

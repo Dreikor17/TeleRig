@@ -595,7 +595,7 @@
     </header>
     <!-- digital.js: the Modem window (its tile id stays "sstv", so saved layouts keep it): one mode shown, all of
          them listening. CW: cwtool.js (the neural decoder, the sidetone, CW TX on the PTT rules). RTTY: rtty.js.
-         FT8: ft8.js, its decoder ft8-decode.js in a worker; ft8-tx.js makes contacts (Call / CQ, operator-started,
+         FT8: ft8.js, its decoder ft8-decode.js in a worker; ft8-tx.js makes contacts (Send / CQ, operator-started, ft8-qso.js the sequence,
          on the PTT rules, one claim per slot). RTTY decodes only. SSTV: sstv.js decodes pictures (Receive);
          sstv-tx.js sends one, operator-triggered, on the PTT rules (Send). LOG: logbook.js, this account's
          contacts (FT8 logs its own; any other by hand), ADIF export. -->
@@ -714,19 +714,22 @@
         </div>
         <p class="dm-status" id="ft8Status" aria-live="polite"></p>
         <div class="ft8-row ft8-head" aria-hidden="true"><span class="db" title="Signal to noise, dB">dB</span><span class="dt" title="Time offset, seconds">DT</span><span class="hz" title="Audio frequency, Hz">Hz</span><span class="msg"><span>Message</span><span class="ft8-me" id="ft8Me"></span></span></div>
-        <div class="dm-screen ft8-list" id="ft8List" role="log" aria-live="off" aria-label="FT8 messages decoded: signal to noise in dB, time offset in seconds, audio frequency in Hz, message. Click one to answer it, double-click to call at once."></div>
-        <!-- sending (ft8-tx.js): a click on a message picks the station; Call starts calling it, CQ calls CQ; the
-             contact then runs itself, one message a slot, until RR73 / 73, STOP, or 10 transmissions without a
-             click -->
+        <div class="dm-screen ft8-list" id="ft8List" role="log" aria-live="off" aria-label="FT8 messages decoded: signal to noise in dB, time offset in seconds, audio frequency in Hz, message. Click one to pick that station, then press Send."></div>
+        <!-- stations calling this one lately (ft8-tx.js): a click picks the station, as a row does -->
+        <div class="ft8-callers" id="ft8Callers" hidden><span class="ft8-callers-h">Calling you</span><div id="ft8CallerList"></div></div>
+        <!-- sending (ft8-tx.js, its sequence ft8-qso.js): a click on a message picks the station and Send answers
+             it; CQ calls CQ and works whoever answers it. From the first message on the contact runs itself, one
+             message a slot, until it is done, STOP, its retries run out, or 12 transmissions without a click -->
         <div class="ft8-tx" id="ft8Tx">
           <div class="dm-bar ft8-tx-bar">
             <input type="text" class="ft8-dx" id="ft8Dx" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Their call"
                    aria-label="The station to call" title="Click a message in the list to fill this in, or type a callsign">
-            <button type="button" class="key sm ft8-go" id="ft8Call" disabled title="Call this station: TeleRig answers each reply in the next slot until the contact is done">Call</button>
-            <button type="button" class="key sm ft8-go" id="ft8Cq" disabled title="Call CQ, and work the first station that answers">CQ</button>
+            <button type="button" class="key sm ft8-go" id="ft8Call" disabled title="Send the message below to the station picked: each answer of theirs is answered in the next slot until the contact is done">Send</button>
+            <button type="button" class="key sm ft8-go" id="ft8Cq" disabled title="Call CQ: a station that answers it is worked, and logged">CQ</button>
           </div>
           <div class="dm-bar ft8-next-bar">
             <select id="ft8Next" aria-label="The message sent next" title="The message sent next: it moves on by itself as the other station answers"></select>
+            <button type="button" class="key sm" id="ft8LogNow" hidden title="Log this contact now (both reports are known)">Log</button>
           </div>
           <p class="dm-status ft8-tx-status" id="ft8TxStatus" aria-live="polite"></p>
           <details class="ft8-set">
@@ -736,6 +739,8 @@
               <label>TX audio <input type="number" id="ft8TxHz" min="200" max="2900" step="10" value="1500" title="Where in the passband this station sends, Hz (pick a quiet spot in the list's Hz column)"> Hz</label>
               <label>CQ in <select id="ft8TxPeriod" title="Which slots CQ (and a call typed by hand) goes out in; a call picked from the list always goes opposite that station">
                 <option value="auto">the next slot</option><option value="0">:00 / :30</option><option value="1">:15 / :45</option></select></label>
+              <label>Retries <select id="ft8Retries" title="How many times a message goes out with no answer before the contact is dropped (RR73 and 73 go once)">
+                <option>3</option><option>4</option><option>5</option><option selected>6</option><option>8</option><option>10</option><option>12</option><option>15</option></select></label>
               <label class="dm-check"><input type="checkbox" id="ft8AutoLog" checked> Log each contact when it's done</label>
               <label class="sl ft8-level" title="The audio level sent to the radio: set it so the ALC barely moves"><span>Level</span><input type="range" min="5" max="100" step="1" id="ft8TxLevel" value="50"><b class="sl-val" id="ft8TxLevelVal">50%</b></label>
             </div>
@@ -827,6 +832,7 @@
 <script src="/static/ft8-decode.js"></script>
 <script src="/static/ft8-encode.js"></script>
 <script src="/static/ft8.js"></script>
+<script src="/static/ft8-qso.js"></script>
 <script src="/static/ft8-tx.js"></script>
 <script src="/static/logbook.js"></script>
 <script src="/static/rtty.js"></script>

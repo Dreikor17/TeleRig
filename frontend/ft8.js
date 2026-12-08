@@ -224,8 +224,8 @@
     list.classList.toggle("cq-only", cqOnly.checked);
     cqOnly.addEventListener("change", () => { ls(KEY_CQ, cqOnly.checked ? "1" : "0"); list.classList.toggle("cq-only", cqOnly.checked); });
   }
-  // a click on a message: ft8-tx.js may answer it (tr:ft8pick); a double click also starts sending
-  function pick(e, go) {
+  // a click on a message: ft8-tx.js picks its station (tr:ft8pick); sending takes the operator's Send
+  function pick(e) {
     const r = e.target && e.target.closest ? e.target.closest(".ft8-row") : null;
     if (!r || !r.dataset || !r.dataset.start || r.classList.contains("tx")) return;
     const m = r.querySelector(".msg");
@@ -233,11 +233,10 @@
     r.classList.add("picked");
     try {
       document.dispatchEvent(new CustomEvent("tr:ft8pick", { detail: { text: m ? m.textContent : "", freq: +r.dataset.hz,
-        snr: +r.dataset.snr, start: +r.dataset.start, go: !!go } }));
+        snr: +r.dataset.snr, start: +r.dataset.start } }));
     } catch (_) {}
   }
-  list.addEventListener("click", (e) => pick(e, false));
-  list.addEventListener("dblclick", (e) => pick(e, true));
+  list.addEventListener("click", pick);
   // a message this page sent, in the list under its slot (ft8-tx.js)
   function noteTx(start, text, hz) {
     txSlots.add(start);

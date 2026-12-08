@@ -744,6 +744,10 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
 .ft8-list .ft8-row:not(.tx){cursor:pointer}
 .ft8-list .ft8-row:not(.tx):hover .msg{text-decoration:underline}
 .ft8-row.picked{background:rgba(255,255,255,.07);border-radius:3px}
+.ft8-callers{flex:none;margin-top:4px;padding:3px 7px 4px;background:var(--tft-bg);border:1px solid var(--tft-border);border-top:2px solid var(--tft-amber);border-radius:var(--r-sm);color:var(--tft-digit);font:12px/1.45 var(--font-ui)}   /* stations calling this one: pinned under the list
+.ft8-callers-h{display:block;font:10px var(--font-ui);color:var(--txt-faint)}
+.ft8-callers .ft8-row{cursor:pointer}
+.ft8-callers .ft8-row:hover .msg{text-decoration:underline}
 .ft8-row.tx .db,.ft8-row.tx .msg{color:var(--tx-solid);font-weight:700}   /* a message this station sent */
 .ft8-tx{flex:none;margin-top:6px}
 .ft8-tx .dm-bar+.dm-bar{margin-top:5px}
