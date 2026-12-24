@@ -54,6 +54,7 @@ from .store import JsonStore, StoreCorrupt, console
 MAX_QSOS = 20000
 SERVE_MAX = 1000                     # the newest this many are served with the page's list
 BODY_MAX = 4096
+SEARCH_MAX = 100                     # characters in a search
 FILE_VERSION = 1
 DUP_S = 600                          # the same call / band / mode within 10 minutes: one contact
 NAME_MAX, NOTE_MAX = 64, 200
@@ -347,9 +348,41 @@ def marks(user: str) -> dict:
         return _marks({})
 
 
-def get(user: str) -> tuple:
-    """({"rev", "total", "qsos", "marks", "qrz_new", "parks"}, log_error): the newest SERVE_MAX QSOs, newest
-    first, how many there are, how many the QRZ export has not sent, and the POTA days (pota_parks)."""
+_MODE_WORDS = {m.lower(): m for m in (*MODES, *(s for subs in SUBMODES.values() for s in subs))}
+_MODE_WORDS["d-star"] = "DSTAR"
+_BAND_WORDS = {b[0].lower(): b[0] for b in BANDS}
+
+
+def search(items: list, text: str) -> list:
+    """The QSOs (as _items gives them) that match every word of `text`, any case. A band ("20m") or a mode
+    or submode ("ft8", "usb") is matched as such; any other word is looked for inside the call, the UTC
+    date (2026-12-24, so 2026-12 is a month), the grid, the name, the note, the states and the parks."""
+    words = text.lower().split()
+
+    def hit(q: dict) -> bool:
+        hay = None
+        for w in words:
+            if w in _BAND_WORDS:
+                if q["band"] != _BAND_WORDS[w]:
+                    return False
+            elif w in _MODE_WORDS:
+                if _MODE_WORDS[w] not in (q["mode"], q.get("submode")):
+                    return False
+            else:
+                if hay is None:
+                    hay = "\n".join([time.strftime("%Y-%m-%d", time.gmtime(q["on"])),
+                                     *(q.get(k, "") for k in ("call", "grid", "name", "note", "state", "my_state",
+                                                              "pota", "my_pota"))]).lower()
+                if w not in hay:
+                    return False
+        return True
+    return [q for q in items if hit(q)] if words else items
+
+
+def get(user: str, text: str = "") -> tuple:
+    """({"rev", "total", "found", "qsos", "marks", "qrz_new", "parks"}, log_error): the newest SERVE_MAX QSOs
+    that match `text` (search; "": every one), newest first, how many match (`found`), how many the whole
+    log holds, how many the QRZ export has not sent, and the POTA days (pota_parks)."""
     try:
         st = _store(user)
         d = {} if st.status() == "missing" else st.load()
@@ -358,7 +391,8 @@ def get(user: str) -> tuple:
         d, rev = {}, 0
     items, bad = all_qsos(user)
     mk = _marks(d)
-    return {"rev": rev, "total": len(items), "qsos": list(reversed(items[-SERVE_MAX:])), "marks": mk,
+    hits = search(items, text)
+    return {"rev": rev, "total": len(items), "found": len(hits), "qsos": list(reversed(hits[-SERVE_MAX:])), "marks": mk,
             "qrz_new": sum(1 for q in items if q["id"] > mk["qrz"]), "parks": pota_parks(items)}, bad
 
 

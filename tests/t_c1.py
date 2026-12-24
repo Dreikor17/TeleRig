@@ -693,6 +693,8 @@ def ft8_transmit_static(ctx):
         check(bad not in lg, f"logger.js never uses {bad}")
     check(not re.search(r'action:\s*"', lg), "logger.js sends no radio action")
     check("L.add(q)" in lg and "window.Logger = { open, edit, offer, station" in lg, "logger.js saves through Logbook.add")
+    check('"?q=" + encodeURIComponent(q)' in lb and "if (n !== asked) return;" in lb and 'id="logSearch"' in _read("index.html"),
+          "the log's search asks the server, and a late answer never replaces a newer one")
     check("L.update(c.qso.id, q)" in lg and "cur.edit ? base.my_call" in lg and "window.Logger.edit(q)" in lb,
           "a logged contact is corrected in the same card, its own station call kept")
     check('LG.offer(qso, "FT8"' in js and 'how === "ask"' in js and '"telerig.ft8.logmode"' in js,

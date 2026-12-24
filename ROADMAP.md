@@ -8,6 +8,9 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
 ## Done
 
 ### The VFO with its meter, typing a frequency; SSTV: no false pictures, a viewer (unreleased)
+- **Searching the log.** The LOG tab's search field looks through the whole log, not only the newest 1,000
+  the list shows. Every word must match: a call or part of one, a band (`20m`), a mode (`FT8`), a date or
+  month (`2026-12`), a grid, a name, a state, a park, words of the note. What it finds can be edited.
 - **Correcting a logged contact.** In the LOG tab, click a contact's callsign: it opens in the Log contact
   card, anything the card shows can be changed, and Save replaces it. What the card doesn't show (the
   callsign and grid you had that day, power, the radio, the seconds) stays as it was logged. It says so
@@ -706,8 +709,7 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   frequency from the list, compound calls (W9XYZ/P works; a prefix like VE3/W9XYZ goes as free text),
   calls spotted on the waterfall, worked-before marks from the log.
 - **Logbook, next steps** — its own panel, ADIF import, uploads to LoTW / QRZ / Club Log (opt-in; today
-  the Export files are taken there by hand), a search (the list shows, and so edits, the newest 1,000),
-  the logger card offered by CW and RTTY too.
+  the Export files are taken there by hand), the logger card offered by CW and RTTY too.
 - **More overlay tools** over the waterfall (the framework is in place) — e.g. a tuning/zero-beat aid,
   memory keyer.
 - **Tone / DTCS** — DTCS on the Icoms (the IC-9700 has it over CI-V: 16 4B, 1B 02) + an editable

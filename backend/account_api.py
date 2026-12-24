@@ -599,10 +599,14 @@ async def api_me_memories_delete(request):
 # -- the logbook (backend/log_store.py) ----------------------------------------------------------------
 @requires("operator")
 async def api_me_log_get(request):
-    """{rev, total, qsos, max, log_error}: the caller's own logbook, the newest log_store.SERVE_MAX contacts,
-    newest first. Operators and admins (a viewer makes no contacts)."""
+    """{rev, total, found, qsos, max, log_error}: the caller's own logbook, the newest log_store.SERVE_MAX
+    contacts, newest first; ?q=<words> only those that match every word, out of the whole log
+    (log_store.search). Operators and admins (a viewer makes no contacts)."""
     p = request.state.principal
-    data, bad = await run_in_threadpool(log_store.get, p.user)
+    text = request.query_params.get("q") or ""
+    if len(text) > log_store.SEARCH_MAX:
+        return err(400, "invalid", f"A search can be {log_store.SEARCH_MAX} characters at most.", field="q")
+    data, bad = await run_in_threadpool(log_store.get, p.user, text)
     return JSONResponse({**data, "max": log_store.MAX_QSOS, "log_error": bad}, headers=NO_STORE)
 
 

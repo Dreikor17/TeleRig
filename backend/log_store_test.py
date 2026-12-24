@@ -79,7 +79,7 @@ C("band_of", [L.band_of(h) for h in (1_840_000, 7_074_000, 14_074_000, 50_313_00
 
 U = "op one"
 L._reset_for_tests()
-C("an empty log", L.get(U), ({"rev": 0, "total": 0, "qsos": [], "marks": {"qrz": 0}, "qrz_new": 0, "parks": []}, False))
+C("an empty log", L.get(U), ({"rev": 0, "total": 0, "found": 0, "qsos": [], "marks": {"qrz": 0}, "qrz_new": 0, "parks": []}, False))
 r1 = L.add(U, BASE)
 C("add: id 1, rev 1, the band filled in", (r1["id"], r1["rev"], r1["dup"], r1["qso"]["band"]), (1, 1, False, "20m"))
 C("the file is logbook/<hex>.json", L.path_for(U), Path(cfg).parent / "logbook" / (U.encode("utf-8").hex() + ".json"))
@@ -213,6 +213,34 @@ except L.LogInvalid as e:
     got = e.field
 C("update: a bad value changes nothing", (got, L.get(E)[0]["rev"]), ("qso.call", r0 + 2))
 C("update: the next contact's id is still new", L.add(E, dict(BASE, call="K1CCC"))["id"], 3)
+
+# ---- search ----------------------------------------------------------------------------------------
+Q = "K9FIND"
+for c in (dict(BASE, call="K9CWX", name="Pam", grid="EN53"), dict(BASE, call="W1AW", mode="CW", hz=24_900_000, note="First Zo\u00eb"),
+          dict(BASE, call="VE3XYZ/P", hz=144_200_000, mode="SSB", submode="USB", state="ON", pota="CA-0008", on=T - 40 * 86_400),
+          dict(BASE, call="K9DST", hz=432_000_000, mode="DIGITALVOICE", submode="DSTAR", my_pota="US-1234", on=T + 86_400)):
+    L.add(Q, c)
+
+
+def find(text):
+    return [q["call"] for q in L.get(Q, text)[0]["qsos"]]
+
+
+C("search: no words: everything, newest first", find("  "), ["K9DST", "W1AW", "K9CWX", "VE3XYZ/P"])
+C("search: part of a call, any case", (find("k9"), find("xyz/p")), (["K9DST", "K9CWX"], ["VE3XYZ/P"]))
+C("search: a mode is the mode, not letters in a call", find("cw"), ["W1AW"])
+C("search: a band is that band (2m is not 12m)", (find("2m"), find("12M")), (["VE3XYZ/P"], ["W1AW"]))
+C("search: a submode; D-STAR as it is written", (find("usb"), find("d-star"), find("dstar")), (["VE3XYZ/P"], ["K9DST"], ["K9DST"]))
+C("search: a day, a month", (find("2026-12-07"), find("2026-10")), (["W1AW", "K9CWX"], ["VE3XYZ/P"]))
+C("search: grid, name, note (accents too), parks", (find("en53"), find("pam"), find("ZO\u00cb"), find("ca-0008"), find("us-1234")),
+  (["K9CWX"], ["K9CWX"], ["W1AW"], ["VE3XYZ/P"], ["K9DST"]))
+C("search: every word must match", (find("k9 ft8"), find("k9 cw")), (["K9CWX"], []))
+g = L.get(Q, "k9")[0]
+C("search: found, the whole log's total, QRZ count and parks unchanged", (g["found"], g["total"], g["qrz_new"], len(g["parks"])), (2, 4, 4, 1))
+_sm = L.SERVE_MAX
+L.SERVE_MAX = 2
+C("search: finds a contact older than the list shows", (find(""), find("ve3"), L.get(Q)[0]["found"]), (["K9DST", "W1AW"], ["VE3XYZ/P"], 4))
+L.SERVE_MAX = _sm
 
 print("\nALL PASS" if _ok else "\nSOME FAILED")
 raise SystemExit(0 if _ok else 1)

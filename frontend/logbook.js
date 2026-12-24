@@ -5,6 +5,9 @@
  * or offered by FT8 when a contact is confirmed. Clicking a contact's callsign opens it in the same card to
  * correct (Logger.edit). A contact's X deletes it, on a second click within ARM_MS.
  *
+ * The search field asks the server, which looks through the whole log (?q=, every word must match); the list
+ * otherwise shows the newest 1,000.
+ *
  * Export downloads ADIF files (GET /api/me/log.adi?for=...):
  *   All contacts   the whole log, for LoTW (through TQSL), Club Log or any logger
  *   QRZ.com        New: only the contacts after the last QRZ file (the server's mark moves once the file
@@ -35,29 +38,35 @@
   const ymd = (d) => d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8);
   const changed = () => { try { document.dispatchEvent(new CustomEvent("tr:log")); } catch (_) {} };
 
-  let qsos = [], total = 0, loaded = false, loading = false, at = 0, error = "", qrzNew = 0, parkDays = [];
+  const searchEl = $("logSearch"), SEARCH_MS = 250;
+  let query = "", shownQuery = "", found = 0, asked = 0, searchTimer = 0;   // shownQuery: what `qsos` answers
+  let qsos = [], total = 0, loaded = false, at = 0, error = "", qrzNew = 0, parkDays = [];
   async function refresh() {
-    if (loading || !can("operate")) { render(); return; }
-    loading = true;
+    if (!can("operate")) { render(); return; }
+    const n = ++asked, q = query;                        // only the newest question's answer is shown
     try {
-      const j = await TRo().api(API, { noRedirect: true });
+      const j = await TRo().api(API + (q ? "?q=" + encodeURIComponent(q) : ""), { noRedirect: true });
+      if (n !== asked) return;
+      shownQuery = q;
       qsos = Array.isArray(j.qsos) ? j.qsos : [];
-      total = +j.total || qsos.length;
+      total = +j.total || 0;
+      found = +j.found || 0;
       qrzNew = +j.qrz_new || 0;
       parkDays = Array.isArray(j.parks) ? j.parks : [];
       error = j.log_error ? "The log file could not be read: it is set aside when the next contact is logged." : "";
       loaded = true; at = Date.now();
     } catch (e) {
+      if (n !== asked) return;
       error = (e && e.message) || "The log could not be loaded.";
     }
-    loading = false;
     render();
     changed();
   }
   async function add(qso) {
     const j = await TRo().api(API, { json: { qso } });
     if (j && j.qso && !j.dup) {
-      qsos.unshift(j.qso); total++; qrzNew++;
+      if (!shownQuery) { qsos.unshift(j.qso); found++; }   // while searching, the server says if it matches
+      total++; qrzNew++;
       refresh();                                         // the park counts and the QRZ count come from the server
     }
     render();
@@ -109,7 +118,7 @@
     armed = null; clearTimeout(armTimer);
     try {
       await TRo().api(API + "?id=" + encodeURIComponent(q.id), { method: "DELETE" });
-      qsos = qsos.filter((x) => x.id !== q.id); total = Math.max(0, total - 1);
+      qsos = qsos.filter((x) => x.id !== q.id); total = Math.max(0, total - 1); found = Math.max(0, found - 1);
       refresh();
     } catch (e) { toast((e && e.message) || "The contact could not be deleted.", "error"); }
     render();
@@ -198,16 +207,27 @@
     const op = can("operate");
     if (addBtn) addBtn.disabled = !op;
     if (exportBtn) { exportBtn.disabled = !op || !total; if (exportBtn.disabled && xPane) { xPane.hidden = true; exportBtn.setAttribute("aria-pressed", "false"); } }
-    if (countEl) countEl.textContent = loaded ? total + (total === 1 ? " contact" : " contacts") : "";
+    if (countEl) countEl.textContent = !loaded ? "" : (shownQuery ? found + " of " : "") + total + (total === 1 ? " contact" : " contacts");
+    if (searchEl) searchEl.hidden = !op || (!total && !query);
     while (list.firstChild) list.removeChild(list.firstChild);
     for (const q of qsos) list.appendChild(row(q));
     const t = !op ? "Viewers have no log." : error ? error : !loaded ? "Loading the log…"
-            : !qsos.length ? "No contacts yet. Log contact (top bar) logs one by hand; FT8 offers each one it finishes." : "";
+            : qsos.length ? (found > qsos.length ? "The newest " + qsos.length + " are shown: search to find older ones." : "")
+            : shownQuery && total ? "No contact matches \u201c" + shownQuery + "\u201d."
+            : !total ? "No contacts yet. Log contact (top bar) logs one by hand; FT8 offers each one it finishes." : "";
     if (statusEl.textContent !== t) statusEl.textContent = t;
     if (xPane && !xPane.hidden) renderExport();
   }
 
   if (addBtn) addBtn.addEventListener("click", () => { if (window.Logger) window.Logger.open(); });
+  if (searchEl) searchEl.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const v = searchEl.value.trim().replace(/\s+/g, " ");
+      if (v === query) return;
+      query = v; refresh();
+    }, SEARCH_MS);
+  });
   if (exportBtn && xPane) exportBtn.addEventListener("click", () => {
     xPane.hidden = !xPane.hidden;
     exportBtn.setAttribute("aria-pressed", String(!xPane.hidden));

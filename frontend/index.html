@@ -793,6 +793,8 @@
           <button type="button" class="key sm" id="logAdd" title="Log a contact by hand (the Log contact card): the radio's frequency and mode filled in">Add</button>
           <button type="button" class="key sm tog" id="logExport" aria-pressed="false" aria-controls="logExportPane" title="Download the log: everything, for QRZ.com, or a park's file for Parks on the Air">Export</button>
         </div>
+        <input type="search" class="log-search" id="logSearch" maxlength="100" placeholder="Search: call, 20m, FT8, 2026-12, park" autocomplete="off" autocapitalize="off" spellcheck="false" hidden
+               aria-label="Search the log" title="Every word must match: a call or part of one, a band (20m), a mode (FT8), a date or month (2026-12), a grid, a name, a state, a park, words of the note">
         <!-- the exports (logbook.js): ADIF files, downloaded; TeleRig sends nothing anywhere itself -->
         <div class="log-export" id="logExportPane" hidden>
           <div class="lx-row">
