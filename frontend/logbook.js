@@ -2,7 +2,8 @@
  * (backend/log_store.py, /api/me/log), newest first, so every device sees the same log.
  *
  * Contacts come in through the Log contact card (logger.js): opened by hand (the top bar's key, or Add here),
- * or offered by FT8 when a contact is confirmed. A contact's X deletes it, on a second click within ARM_MS.
+ * or offered by FT8 when a contact is confirmed. Clicking a contact's callsign opens it in the same card to
+ * correct (Logger.edit). A contact's X deletes it, on a second click within ARM_MS.
  *
  * Export downloads ADIF files (GET /api/me/log.adi?for=...):
  *   All contacts   the whole log, for LoTW (through TQSL), Club Log or any logger
@@ -15,7 +16,7 @@
  *
  * Nothing here parses text as HTML, and nothing here talks to the radio.
  *
- * window.Logbook = { add(qso) -> Promise<{dup, id, qso}>, refresh(), count(), parks() }
+ * window.Logbook = { add(qso) -> Promise<{dup, id, qso}>, update(id, qso) -> Promise<{twin, sent, qso}>, refresh(), count(), parks() }
  * Fires "tr:log" on document when the log changes.
  */
 (function () {
@@ -63,6 +64,14 @@
     return j;
   }
 
+  async function update(id, qso) {
+    const j = await TRo().api(API + "?id=" + encodeURIComponent(id), { method: "PUT", json: { qso } });
+    if (j && j.qso) qsos = qsos.map((x) => (x.id === id ? j.qso : x)).sort((a, b) => b.on - a.on || b.id - a.id);
+    render();
+    refresh();                                           // the park counts come from the server
+    return j;
+  }
+
   // ---- the list ----
   let armed = null, armTimer = 0;
   function cell(cls, text) { const s = document.createElement("span"); s.className = cls; s.textContent = text; return s; }
@@ -71,7 +80,12 @@
     r.className = "log-row";
     r.setAttribute("role", "listitem");
     r.appendChild(cell("t", utc(q.on)));
-    r.appendChild(cell("c", q.call));
+    const c = document.createElement("button");
+    c.type = "button"; c.className = "c log-edit"; c.textContent = q.call;
+    c.title = "Edit this contact";
+    c.setAttribute("aria-label", "Edit the contact with " + q.call);
+    c.addEventListener("click", () => { if (window.Logger) window.Logger.edit(q); });
+    r.appendChild(c);
     r.appendChild(cell("b", (q.band || "") + " " + (q.submode || q.mode)));
     r.appendChild(cell("r", (q.sent || "") + (q.rcvd ? " / " + q.rcvd : "")));
     r.appendChild(cell("g", q.pota ? "P2P " + q.pota.split(",")[0] : q.grid || q.name || ""));
@@ -206,5 +220,5 @@
   setTimeout(() => { if (!loaded) refresh(); }, 1500);
   render();
 
-  window.Logbook = { add, refresh, count: () => total, parks: () => parkDays };
+  window.Logbook = { add, update, refresh, count: () => total, parks: () => parkDays };
 })();

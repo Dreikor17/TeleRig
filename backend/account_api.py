@@ -626,6 +626,29 @@ async def api_me_log_post(request):
 
 
 @requires("operator")
+async def api_me_log_put(request):
+    """PUT ?id=<n> {qso: {...}} -> {ok, rev, id, qso, twin, sent}: correct that contact (log_store.update:
+    the whole contact is replaced, its id kept). Not there -> 404; bad values -> 400 {field}."""
+    p = request.state.principal
+    raw = request.query_params.get("id") or ""
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > 16:
+        return err(400, "invalid", "id must be a whole number.", field="id")
+    body = await read_json(request, max_bytes=log_store.BODY_MAX)
+    if not isinstance(body, dict):
+        return body
+    for k in body:
+        if k != "qso":
+            key = log_store.key_name(k)
+            return err(400, "invalid", f"Unknown field {key!r}.", field=key)
+    res, fail = await _log_write(log_store.update, p.user, int(raw), body.get("qso"))
+    if fail is not None:
+        return fail
+    if res is None:
+        return err(404, "not_found", "That contact is no longer in the log.")
+    return JSONResponse({"ok": True, **res}, headers=NO_STORE)
+
+
+@requires("operator")
 async def api_me_log_delete(request):
     """DELETE ?id=<n> -> {ok, rev, deleted}: forget that contact (an id that is not there: deleted false)."""
     p = request.state.principal

@@ -8,12 +8,16 @@
  * (localStorage) until they are saved or discarded, so a reload loses none. A card opened by hand takes the
  * focus; one offered by FT8 does not (typing elsewhere is never interrupted).
  *
+ * A contact already in the log opens here too (logbook.js, a click on its callsign) to be corrected: Save then
+ * replaces it (Logbook.update). What the card doesn't show (the station's call and grid of that day, power,
+ * radio, the seconds) stays as it was logged, and My park as remembered for new contacts is left alone.
+ *
  * Parks on the Air: "My park" is remembered (this browser) and filled into every contact until it is cleared;
  * the card's head shows the park and how many contacts it has today of the 10 an activation needs.
  *
  * Nothing here parses text as HTML, and nothing here talks to the radio.
  *
- * window.Logger = { open(), offer(qso, source), station() -> {my_pota, my_state}, pending() }
+ * window.Logger = { open(), edit(qso), offer(qso, source), station() -> {my_pota, my_state}, pending() }
  */
 (function () {
   "use strict";
@@ -47,10 +51,10 @@
     if (/^DATA/.test(m)) return "FT8";
     return "SSB";
   }
-  function labelOf(q) {
-    const sm = q.submode || "";
-    const m = MODES.find((x) => x[1] === q.mode && (x[2] || "") === sm) || MODES.find((x) => x[1] === q.mode);
-    return m ? m[0] : "SSB";
+  function labelOf(q) {                                  // "" for a mode the list doesn't have (PSK63, OLIVIA)
+    const sm = q.mode === "SSB" ? "" : q.submode || "";
+    const m = MODES.find((x) => x[1] === q.mode && (x[2] || "") === sm);
+    return m ? m[0] : "";
   }
   const pad = (n) => String(n).padStart(2, "0");
   const utc = (s) => { const d = new Date(s * 1000); return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()) + " " + pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()); };
@@ -79,8 +83,9 @@
   }
   let pending = loadPending();
   const savePending = () => ls.set(PEND_KEY, pending.length ? JSON.stringify(pending.slice(-PEND_MAX)) : "");
-  // what the card shows: an offered contact (pending[0]) or one typed by hand (draft)
-  let cur = null;                                        // {qso, src, hand}
+  // what the card shows: an offered contact (pending[0]), one typed by hand (draft) or a logged one (edit)
+  let cur = null;                                        // {qso, src, hand, edit}
+  const offered = (c) => !!c && !c.hand && !c.edit;
 
   const f = (id) => $(id);
   const modeSel = f("lcMode");
@@ -93,13 +98,26 @@
     for (const [k, id] of FIELDS) f(id).value = q[k] || "";
     f("lcTime").value = utc(q.on);
     f("lcMhz").value = q.hz ? (q.hz / 1e6).toFixed(6) : "";
-    modeSel.value = labelOf(q);
+    const extra = modeSel.querySelector("option[data-extra]");
+    if (extra) extra.remove();
+    if (!labelOf(q)) {                                   // a mode the list doesn't have: its own entry, kept as it is
+      const o = document.createElement("option");
+      o.value = "="; o.textContent = q.submode || q.mode; o.setAttribute("data-extra", "");
+      modeSel.appendChild(o);
+    }
+    modeSel.value = labelOf(q) || "=";
     const phone = /^(SSB|FM|AM|C4FM|D-STAR)$/.test(modeSel.value);
     f("lcSent").placeholder = f("lcRcvd").placeholder = /^(FT8|FT4|JS8)$/.test(modeSel.value) ? "-10" : phone ? "59" : "599";
     f("lcErr").textContent = "";
-    f("lcSrc").textContent = c.hand ? "By hand" : "From " + (c.src || "the modem") + ": check it, then Save";
+    f("lcTitle").textContent = c.edit ? "Edit contact" : "Log contact";
+    f("lcSrc").textContent = c.edit ? "Already in the log" : c.hand ? "By hand" : "From " + (c.src || "the modem") + ": check it, then Save";
     discardArmed = false; renderKeys();
+    filled = values();
   }
+  // has anything been typed into the card since it was filled in?
+  let filled = "";
+  const values = () => [...form.querySelectorAll("input,select")].map((x) => x.value).join("\n");
+  const dirty = () => !card.hidden && !!cur && values() !== filled;
   function draft() {
     const st = state(), now = Math.floor(Date.now() / 1000);
     const m = MODES.find((x) => x[0] === fromRadio(st.mode_name)) || MODES[0];
@@ -137,11 +155,11 @@
     } catch (_) { return 0; }
   }
   function renderHead() {
-    const waiting = pending.length - (cur && !cur.hand ? 1 : 0);
+    const waiting = pending.length - (offered(cur) ? 1 : 0);
     const w = f("lcWaiting");
     w.hidden = waiting <= 0;
     w.textContent = waiting > 0 ? waiting + " more waiting" : "";
-    const park = ls.get(PARK_KEY), chip = f("lcPark");
+    const park = cur && cur.edit ? "" : ls.get(PARK_KEY), chip = f("lcPark");
     chip.hidden = !park;
     if (park) {
       const first = park.split(",")[0], n = todayCount(first);
@@ -161,8 +179,8 @@
   let discardArmed = false, armTimer = 0;
   function renderKeys() {
     const d = f("lcDiscard");
-    d.textContent = discardArmed ? "Discard?" : cur && cur.hand ? "Cancel" : "Discard";
-    d.title = cur && cur.hand ? "Close without logging" : discardArmed ? "Click again: this contact is not logged" : "Don't log this contact (a second click)";
+    d.textContent = discardArmed ? "Discard?" : cur && !offered(cur) ? "Cancel" : "Discard";
+    d.title = cur && cur.edit ? "Leave the contact as it was logged" : cur && cur.hand ? "Close without logging" : discardArmed ? "Click again: this contact is not logged" : "Don't log this contact (a second click)";
   }
 
   // ---- Save / Discard ----
@@ -177,9 +195,9 @@
     const t = f("lcTime").value;
     const on = t === utc(base.on) ? base.on : parseTime(t);  // unchanged: the exact second it was offered with
     if (on === null) return say("The time is YYYY-MM-DD HH:MM, UTC.", "lcTime");
-    const m = MODES.find((x) => x[0] === modeSel.value) || MODES[0];
+    const m = modeSel.value === "=" ? ["=", base.mode, base.submode] : MODES.find((x) => x[0] === modeSel.value) || MODES[0];
     const hz = base.hz && mhzText === (base.hz / 1e6).toFixed(6) ? base.hz : Math.round(mhz * 1e6);
-    const q = { call, on, off: Math.max(on, on === base.on ? (base.off || on) : on), hz, mode: m[1] };
+    const q = { call, on, off: on + Math.max(0, (base.off || base.on) - base.on), hz, mode: m[1] };
     if (m[2]) q.submode = m[2];
     else if (m[1] === "SSB" && base.mode === "SSB" && base.submode) q.submode = base.submode;
     for (const [k, id] of FIELDS) {
@@ -193,10 +211,10 @@
       } else if (k !== "name" && k !== "note") v = v.toUpperCase();
       q[k] = v;
     }
-    const me = (TRo() && TRo().callsign) || "";
+    const me = cur.edit ? base.my_call : (TRo() && TRo().callsign) || "";
     if (me) q.my_call = me;
     if (base.my_grid) q.my_grid = base.my_grid;
-    else { const g = ls.get("telerig.ft8.grid"); if (/^[A-R]{2}[0-9]{2}([A-X]{2})?$/i.test(g)) q.my_grid = g; }
+    else if (!cur.edit) { const g = ls.get("telerig.ft8.grid"); if (/^[A-R]{2}[0-9]{2}([A-X]{2})?$/i.test(g)) q.my_grid = g; }
     if (base.pwr !== undefined) q.pwr = base.pwr;
     if (base.radio) q.radio = base.radio;
     return q;
@@ -209,22 +227,29 @@
     if (!q) return;
     const L = window.Logbook;
     if (!L || !L.add) { f("lcErr").textContent = "The logbook is not available on this page."; return; }
+    const c = cur;                                       // the card can be closed while the answer is on its way
     saving = true; f("lcSave").disabled = true;
     try {
-      const j = await L.add(q);
-      ls.set(PARK_KEY, q.my_pota || "");               // the park sticks until My park is cleared
-      ls.set(MYSTATE_KEY, q.my_state || "");
-      if (cur && !cur.hand) { pending.shift(); savePending(); }
-      toast(j && j.dup ? q.call + " was logged already (same band and mode, within 10 minutes)." : "Logged " + q.call + ".", "info");
-      next();
+      if (c.edit) {
+        const j = await L.update(c.qso.id, q);
+        toast("Changed " + q.call + "." + (j && j.twin ? " The log has another contact with " + q.call + " on this band and mode within 10 minutes." : "")
+          + (j && j.sent ? " An earlier QRZ file has the old version: correct it at QRZ too." : ""), j && (j.twin || j.sent) ? "warn" : "info");
+      } else {
+        const j = await L.add(q);
+        ls.set(PARK_KEY, q.my_pota || "");             // the park sticks until My park is cleared
+        ls.set(MYSTATE_KEY, q.my_state || "");
+        if (offered(c)) { pending.shift(); savePending(); }
+        toast(j && j.dup ? q.call + " was logged already (same band and mode, within 10 minutes)." : "Logged " + q.call + ".", "info");
+      }
+      if (cur === c) next(); else renderHead();
     } catch (err) {
-      f("lcErr").textContent = (err && err.message) || "Not logged.";
+      f("lcErr").textContent = (err && err.message) || (c.edit ? "Not changed." : "Not logged.");
       if (err && err.field) { const k = String(err.field).replace(/^qso\./, ""), hit = FIELDS.find((x) => x[0] === k); if (hit) f(hit[1]).focus(); }
     } finally { saving = false; f("lcSave").disabled = false; }
   }
   function discard() {
     if (!cur) return;
-    if (cur.hand) { if (pending.length) next(); else hide(); return; }
+    if (!offered(cur)) { if (pending.length) next(); else hide(); return; }
     if (!discardArmed) {
       discardArmed = true; renderKeys(); clearTimeout(armTimer);
       armTimer = setTimeout(() => { discardArmed = false; renderKeys(); }, ARM_MS);
@@ -255,6 +280,16 @@
     if (pending.length) show({ ...pending[0], hand: false }, true);
     else show(draft(), true);
   }
+  /** a logged contact to correct (logbook.js); what is being typed into the card is never thrown away for it */
+  function edit(q) {
+    if (!q || !q.id || !can("operate")) return;
+    if (saving || dirty()) {
+      if (!cur.edit || cur.qso.id !== q.id) toast("Save or cancel the open contact first.", "warn");
+      f("lcCall").focus();
+      return;
+    }
+    show({ qso: { ...q }, src: "", hand: false, edit: true }, true);
+  }
   /** a confirmed contact to check and save: shown now unless one is being edited (then it waits) */
   function offer(qso, source) {
     if (!qso || !qso.call) return;
@@ -280,5 +315,5 @@
   setTimeout(renderBadge, 0); setTimeout(renderBadge, 1500);
   if (pending.length) setTimeout(() => { if (card.hidden && can("operate")) show({ ...pending[0], hand: false }, false); }, 1600);
 
-  window.Logger = { open, offer, station, pending: () => pending.length };
+  window.Logger = { open, edit, offer, station, pending: () => pending.length };
 })();

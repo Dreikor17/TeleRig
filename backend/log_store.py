@@ -25,7 +25,8 @@ Nothing is clamped: a bad value is MemoryInvalid-style LogInvalid (-> 400 {error
 
 add() keeps one QSO; the same call, band and mode logged again within DUP_S of the first's start is the
 same contact (FT8's log prompt can come twice): the first is kept and its id answered, `dup` true.
-A user holds at most MAX_QSOS (LogFull -> 409). delete() forgets one by id. ids are never reused.
+A user holds at most MAX_QSOS (LogFull -> 409). delete() forgets one by id;
+update() replaces one, keeping its id. ids are never reused.
 
 adif() writes the whole log as ADIF 3.1 text (ADIF fields are ASCII: any other character is written
 as "?"), oldest first; a QSO without my_call is written with the account's callsign (station=).
@@ -414,6 +415,40 @@ def add(user: str, qso: Any) -> dict:
     except _Unchanged:
         return {"rev": got["rev"], "id": got["id"], "dup": True, "qso": got["qso"]}
     return {"rev": new["rev"], "id": got["id"], "dup": False, "qso": {"id": got["id"], **q, "band": band}}
+
+
+def update(user: str, qso_id: int, qso: Any) -> dict | None:
+    """Replace QSO `qso_id` with `qso` (whole: a key left out is gone), its id kept. Returns {rev, id, qso,
+    twin, sent}: `twin` the id of another contact with the same call, band and mode within DUP_S (0: none;
+    a correction is kept either way), `sent` True when the QRZ mark is past it (an earlier QRZ file has the
+    old version). None when no such contact is there; the same values again write nothing. LogInvalid
+    leaves the file as it is."""
+    q = validate_qso(qso)
+    band = band_of(q["hz"])
+    got: dict = {}
+
+    def fn(d: dict) -> None:
+        lst = _list(d)
+        at = next((i for i, it in enumerate(lst) if isinstance(it, dict) and it.get("id") == qso_id), None)
+        got["rev"] = _rev(d)
+        if at is None:
+            raise _Unchanged()
+        got.update(found=True, sent=qso_id <= _marks(d)["qrz"], twin=next(
+            (it["id"] for it in _items(lst) if it["id"] != qso_id and it["call"] == q["call"] and it["band"] == band
+             and it["mode"] == q["mode"] and abs(it["on"] - q["on"]) <= DUP_S), 0))
+        if lst[at] == {"id": qso_id, **q}:
+            raise _Unchanged()
+        got["rev"] += 1
+        d.update(v=FILE_VERSION, rev=got["rev"], qsos=lst[:at] + [{"id": qso_id, **q}] + lst[at + 1:])
+    if _store(user).status() == "missing":
+        return None
+    try:
+        _store(user).mutate(fn)
+    except _Unchanged:
+        if not got.get("found"):
+            return None
+    return {"rev": got["rev"], "id": qso_id, "twin": got["twin"], "sent": got["sent"],
+            "qso": {"id": qso_id, **q, "band": band}}
 
 
 def delete(user: str, qso_id: int) -> dict:

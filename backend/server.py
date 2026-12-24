@@ -1807,6 +1807,7 @@ routes = [
     Route("/api/me/memories/presets", account_api.api_me_memories_presets, methods=["POST"]),
     Route("/api/me/log", account_api.api_me_log_get, methods=["GET"]),
     Route("/api/me/log", account_api.api_me_log_post, methods=["POST"]),
+    Route("/api/me/log", account_api.api_me_log_put, methods=["PUT"]),
     Route("/api/me/log", account_api.api_me_log_delete, methods=["DELETE"]),
     Route("/api/me/log.adi", account_api.api_me_log_adif, methods=["GET"]),
     Route("/api/me/log/mark", account_api.api_me_log_mark, methods=["POST"]),

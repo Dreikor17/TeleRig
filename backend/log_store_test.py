@@ -186,5 +186,33 @@ for label, args, field in (("an unknown export", ("lotw", 1), "mark"), ("an id n
 C("a contact added after the mark keeps the mark", (L.add(P, dict(BASE, call="K1FFF", on=D2 + 900))["id"], L.marks(P)), (6, {"qrz": 3}))
 C("set_mark on a user with no log: only 0", (L.set_mark("NOLOG1", "qrz", 0)["marks"], L.marks("NOLOG1")), ({"qrz": 0}, {"qrz": 0}))
 
+# ---- corrections (update) --------------------------------------------------------------------------
+E = "K9EDIT"
+e1 = L.add(E, dict(BASE, call="K1AAA", grid="FN42", note="old", my_call="K9OLD", pwr=50))["id"]
+e2 = L.add(E, dict(BASE, call="K1BBB", on=T + 60))["id"]
+L.set_mark(E, "qrz", e1)
+r0 = L.get(E)[0]["rev"]
+u = L.update(E, e1, dict(BASE, call="k1aab", on=T + 120, off=T + 180, my_call="K9OLD", pwr=50, my_pota="US-1234"))
+C("update: the id kept, the band worked out, rev up", (u["id"], u["qso"]["band"], u["rev"]), (e1, "20m", r0 + 1))
+C("update: the whole contact is replaced (what is left out is gone)", [q for q in L.all_qsos(E)[0] if q["id"] == e1],
+  [{"id": e1, "call": "K1AAB", "on": T + 120, "off": T + 180, "hz": 14_075_512, "mode": "FT8", "my_call": "K9OLD", "pwr": 50,
+    "my_pota": "US-1234", "band": "20m"}])
+C("update: sorted by its new time", [q["id"] for q in L.all_qsos(E)[0]], [e2, e1])
+C("update: in an earlier QRZ file; no twin", (u["sent"], u["twin"]), (True, 0))
+C("update: the park's day count follows", L.get(E)[0]["parks"], [{"park": "US-1234", "day": "20261207", "count": 1}])
+same = L.update(E, e1, {k: v for k, v in u["qso"].items() if k not in ("id", "band")})
+C("update: the same values write nothing", (same["rev"], L.get(E)[0]["rev"]), (r0 + 1, r0 + 1))
+u2 = L.update(E, e2, dict(BASE, call="K1AAB", on=T + 60))
+C("update: a twin is named, the correction kept; not sent yet", (u2["twin"], u2["sent"], L.get(E)[0]["total"]), (e1, False, 2))
+C("update: an id not there", (L.update(E, 99, BASE), L.get(E)[0]["rev"]), (None, r0 + 2))
+C("update: a user with no log", (L.update("NOLOG2", 1, BASE), L.path_for("NOLOG2").exists()), (None, False))
+try:
+    L.update(E, e1, dict(BASE, call="K"))
+    got = None
+except L.LogInvalid as e:
+    got = e.field
+C("update: a bad value changes nothing", (got, L.get(E)[0]["rev"]), ("qso.call", r0 + 2))
+C("update: the next contact's id is still new", L.add(E, dict(BASE, call="K1CCC"))["id"], 3)
+
 print("\nALL PASS" if _ok else "\nSOME FAILED")
 raise SystemExit(0 if _ok else 1)

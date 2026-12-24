@@ -692,7 +692,9 @@ def ft8_transmit_static(ctx):
                 "XMLHttpRequest", "/api/", "RadioControl.send", "txBlocksModal"):
         check(bad not in lg, f"logger.js never uses {bad}")
     check(not re.search(r'action:\s*"', lg), "logger.js sends no radio action")
-    check("L.add(q)" in lg and "window.Logger = { open, offer, station" in lg, "logger.js saves through Logbook.add")
+    check("L.add(q)" in lg and "window.Logger = { open, edit, offer, station" in lg, "logger.js saves through Logbook.add")
+    check("L.update(c.qso.id, q)" in lg and "cur.edit ? base.my_call" in lg and "window.Logger.edit(q)" in lb,
+          "a logged contact is corrected in the same card, its own station call kept")
     check('LG.offer(qso, "FT8"' in js and 'how === "ask"' in js and '"telerig.ft8.logmode"' in js,
           "FT8 offers a confirmed contact to the Log contact card (the default)")
     check('id="ft8AutoLog"' not in _read("index.html") and '<option value="ask" selected>show the logger</option>' in _read("index.html"),

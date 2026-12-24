@@ -8,6 +8,11 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
 ## Done
 
 ### The VFO with its meter, typing a frequency; SSTV: no false pictures, a viewer (unreleased)
+- **Correcting a logged contact.** In the LOG tab, click a contact's callsign: it opens in the Log contact
+  card, anything the card shows can be changed, and Save replaces it. What the card doesn't show (the
+  callsign and grid you had that day, power, the radio, the seconds) stays as it was logged. It says so
+  when an earlier QRZ file already holds the old version, or when the log has the same station on that
+  band and mode within 10 minutes. The contact being typed in is never thrown away for an edit.
 - **Log contact: a card that pops up, and exports for QRZ and POTA.** The top bar's **Log contact** key
   opens a card filled in from the radio (frequency, mode, the time in UTC): type the call, the reports,
   and anything else (grid, name, their state, their park, your park and state, a note) and Save. When an
@@ -701,8 +706,8 @@ Each radio is a **declarative `RadioProfile`** in `backend/profiles.py` — tran
   frequency from the list, compound calls (W9XYZ/P works; a prefix like VE3/W9XYZ goes as free text),
   calls spotted on the waterfall, worked-before marks from the log.
 - **Logbook, next steps** — its own panel, ADIF import, uploads to LoTW / QRZ / Club Log (opt-in; today
-  the Export files are taken there by hand), editing a contact, a search, the logger card offered by
-  CW and RTTY too.
+  the Export files are taken there by hand), a search (the list shows, and so edits, the newest 1,000),
+  the logger card offered by CW and RTTY too.
 - **More overlay tools** over the waterfall (the framework is in place) — e.g. a tuning/zero-beat aid,
   memory keyer.
 - **Tone / DTCS** — DTCS on the Icoms (the IC-9700 has it over CI-V: 16 4B, 1B 02) + an editable

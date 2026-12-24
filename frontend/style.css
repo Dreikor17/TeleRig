@@ -824,6 +824,10 @@ body[data-device=phone] #sstvRx>.sstv-canvas,body[data-device=phone] #sstvTx>.ss
 .log-row>span{overflow:hidden;text-overflow:ellipsis}
 .log-row .t,.log-row .b,.log-row .r{color:var(--tft-digit-dim)}
 .log-row .c{font-weight:700}
+.log-edit{appearance:none;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;
+  overflow:hidden;text-overflow:ellipsis;text-decoration:underline dotted var(--txt-faint);text-underline-offset:3px}
+.log-edit:hover,.log-edit:focus-visible{color:var(--accent-hi);text-decoration-color:currentColor}
+@media (hover:none) and (pointer:coarse){ .log-edit{min-height:36px} }
 .log-del{appearance:none;background:none;border:0;padding:0 4px;font:inherit;color:var(--txt-faint);cursor:pointer}
 .log-del:hover,.log-del:focus-visible{color:var(--warn-hi)}
 /* CW's quick messages: three keys and the operator's callsign, over the message field */
